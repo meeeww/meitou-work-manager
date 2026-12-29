@@ -50,6 +50,7 @@ Turn [b]Managed[/b] off for anyone you want to run by hand, like a guard. Or swi
 
 [h3]5. Building something? Click Builders[/h3]
 The mod picks one to four good engineers your stations can spare. Click someone's switch to add or remove them, or turn the whole thing off if you'd rather send people yourself.
+[img]https://raw.githubusercontent.com/sivert-io/meitou-work-manager/main/images/wm_6_builders.jpg[/img]
 
 [h3]6. Got prisoners? Click Jailers[/h3]
 This row needs [b]Meitou Recruit[/b]. It lists every prisoner and roughly how long they have left. Break them or win them over, and pick who may join without asking you.

@@ -61,7 +61,11 @@ Needs the .NET 11 SDK. Run `.\build.ps1`. It builds the mod and copies it to Ken
 
 ![The Managed switches](images/wm_3_managed.jpg)
 
-**5. Got prisoners? Click Jailers** at the top of the station list. It needs [Meitou Recruit](https://github.com/sivert-io/meitou-recruit). You see every prisoner and roughly how long they have left, and pick who may join without asking you.
+**5. Building something? Click Builders** at the top of the station list. The mod picks one to four good engineers your stations can spare. Click someone's switch to add or remove them, or turn the whole thing off if you'd rather send people yourself.
+
+![The Builders page](images/wm_6_builders.jpg)
+
+**6. Got prisoners? Click Jailers** at the top of the station list. It needs [Meitou Recruit](https://github.com/sivert-io/meitou-recruit). You see every prisoner and roughly how long they have left, and pick who may join without asking you.
 
 ![The Jailers page](images/wm_5_jailers.jpg)
 
