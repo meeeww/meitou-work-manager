@@ -102,7 +102,19 @@ public sealed class StationConfig
 public sealed record StationView(string Site, string Name, string Skill, bool Dummy, int Cap, int MaxWorkers, StationRule Rule, int Threshold,
     int Workers, IReadOnlyList<(string Name, int Skill)> Assigned);
 
-public sealed record PersonView(ulong Id, CharacterId Character, string Name, bool Managed, string Doing);
+public sealed record PersonView(ulong Id, CharacterId Character, string Name, bool Managed, string Doing)
+{
+    public bool Builder { get; init; }
+    public int Engineering { get; init; }
+}
+
+// Who builds and repairs
+public enum BuilderMode
+{
+    Off,     // nobody
+    Auto,    // the work manager picks them
+    Picked,  // the people the player chose
+}
 
 public sealed record WorkView(bool Enabled, bool AutoTrain, bool WeaponXp, bool AutoPlan, bool Supply, IReadOnlyList<StationView> Stations,
     IReadOnlyList<PersonView> People)
@@ -111,6 +123,8 @@ public sealed record WorkView(bool Enabled, bool AutoTrain, bool WeaponXp, bool 
 
     public IReadOnlyList<Category> Categories { get; init; } = WorkManager.Categories.Default;
     public bool Roles { get; init; } = true;
+    public BuilderMode Builders { get; init; } = BuilderMode.Auto;
+    public bool Building { get; init; }   // there's something to build or repair right now
 }
 
 // One edit from the window. Kind picks which fields count
@@ -121,6 +135,8 @@ public enum EditKind : byte
     SetManaged, // Person: A != 0
     SetCategories, // A: the priority order, packed (Categories.Pack)
     SetFlags,   // A bit 0 enabled, bit 1 auto-train, bit 2 weapon XP, bit 3 auto plan, bit 4 keep topped up, bit 5 medic and hauler
+    SetBuilders, // A: 0 nobody, else the work manager picks them again
+    SetBuilder,  // Person: a builder when A != 0. The builders are the player's pick from then on
 }
 
 public sealed record WorkEdit(EditKind Kind, string Site, int A, int B, int C, ulong Person) : SimCommand, IPausedCommand;
@@ -140,7 +156,7 @@ sealed class WorkEditCodec : ICommandCodec<WorkEdit>
     public WorkEdit Read(BinaryReader reader, long tick)
     {
         var kind = (EditKind)reader.ReadByte();
-        if (kind > EditKind.SetFlags) throw new InvalidDataException("Unknown work manager edit.");
+        if (kind > EditKind.SetBuilder) throw new InvalidDataException("Unknown work manager edit.");
         return new WorkEdit(kind, reader.ReadString(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadUInt64()) { Tick = tick };
     }
 }

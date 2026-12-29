@@ -7,6 +7,7 @@ using Meitou.Modding;
 using Meitou.Simulation;
 using Meitou.Simulation.Player;
 using Meitou.Simulation.Combat;
+using Meitou.Simulation.Construction;
 using Meitou.Simulation.Factions;
 using Meitou.Simulation.Production;
 
@@ -22,6 +23,8 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
     const int SolveEveryTicks = 300;
     const int PriorityBackups = 4, SkillBackups = 3, HarvestCrew = 3;
     const int HaulerFrom = 6;           // managed people before one of them only hauls
+    const int PeoplePerBuilder = 8, MostBuilders = 4;   // the auto pick: one builder, and one more for every 8 people
+    const int BuildLinger = 900;        // ticks the builders stay off their stations after the last work, so a site short on materials doesn't shuffle everyone
     const float WeaponXpShare = 0.5f;   // of the dummy's own training rate
     const float SpecialistSkill = 30;
     const float CraftMinSkill = 15;     // the auto plan staffs a highest-skill station only if someone is at least this good at it   // a person at least this good at their best station skill goes there first
@@ -39,6 +42,10 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
     readonly HashSet<ulong> _unmanaged = [];
     bool _enabled = true, _autoTrain = true, _weaponXp = true, _autoPlan = true, _supply = true, _roles = true;
     ulong _medic, _hauler;   // who has the job, 0 for nobody. They keep it until they're gone or unmanaged, so it doesn't hop around
+    bool _build = true;
+    readonly HashSet<ulong> _pickedBuilders = [];   // the player's own pick; empty: the work manager picks
+    readonly List<ulong> _builders = [];            // who has the job now, by lasting id
+    long _buildUntil;                               // while there's something to build, the builders have no station
     readonly Dictionary<CharacterId, List<Station>> _fills = [];
     readonly List<Category> _categories = [.. Categories.Default];
     readonly Dictionary<Station, int> _backupLoad = [];   // how many people have each station as a backup this solve, to spread them
@@ -138,6 +145,18 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
                 _supply = (edit.A & 16) != 0;
                 _roles = (edit.A & 32) != 0;
                 break;
+            case EditKind.SetBuilders:
+                _build = edit.A != 0;
+                _pickedBuilders.Clear();
+                break;
+            case EditKind.SetBuilder:
+                // The pick starts from who builds now, so one click adds or removes just that person
+                if (!_build) _builders.Clear();
+                if (_pickedBuilders.Count == 0) _pickedBuilders.UnionWith(_builders);
+                if (edit.A != 0) _pickedBuilders.Add(edit.Person);
+                else _pickedBuilders.Remove(edit.Person);
+                _build = _pickedBuilders.Count > 0;
+                break;
         }
     }
 
@@ -152,7 +171,11 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         var people = near.Where(p => !p.Down && !p.Off).ToList();
         var stores = _roles ? Stores(world, stations) : [];
         PickRoles(people, stations, stores);
-        var workers = people.Where(p => p.Lasting != _hauler).ToList();
+        PickBuilders(people, stations);
+        if (people.Exists(p => _builders.Contains(p.Lasting) && HasBuildWork(world, p))) _buildUntil = world.Tick + BuildLinger;
+        bool building = Building(world);
+        // While there's something to build the builders do only that, and others take their stations. Nobody else stops working
+        var workers = people.Where(p => p.Lasting != _hauler && !(building && _builders.Contains(p.Lasting))).ToList();
         if (_autoPlan) stations = Plan(stations, workers);
 
         if (_oldSave)
@@ -174,11 +197,43 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
                 var medical = OwnMedical(person);
                 if (person.Lasting == _medic) _given.Add(person.Lasting);
                 else _given.Remove(person.Lasting);
-                Write(person.Cold, person.Lasting == _medic ? MedicJobs : [.. medical, .. person.Lasting == _hauler ? stores : []], work, train);
+                Write(person.Cold, [.. person.Lasting == _medic ? MedicJobs : medical, .. _builders.Contains(person.Lasting) ? BuildJobs : [],
+                    .. person.Lasting == _hauler ? stores : []], work, train);
             }
         }
 
-        Publish(stations, everyone, managed, near);
+        Publish(stations, everyone, managed, near, building);
+    }
+
+    // The game's own Engineer job: it builds or repairs whatever is closest, fetches the materials, and can't run while there's nothing to do,
+    // so a builder then carries on with the rest of their list
+    static readonly List<(TaskType Row, string? Site)> BuildJobs = [(TaskType.JobBuilder, null)];
+
+    bool Building(World world) => _builders.Count > 0 && world.Tick < _buildUntil;
+
+    // Whether the Engineer job has something for this person. A site waiting for materials nobody has doesn't count
+    static bool HasBuildWork(World world, Person p) =>
+        world.SystemOf<ConstructionSystem>()?.EngineerWork(world, p.Slot) is { } work && Vector3.DistanceSquared(p.Position, work.Position) < WorkRange * WorkRange;
+
+    // The builders: the player's pick, else the best engineers the skilled stations can spare. They keep the job, so it doesn't hop around
+    void PickBuilders(List<Person> people, List<Station> stations)
+    {
+        if (!_build || _pickedBuilders.Count > 0)
+        {
+            _builders.Clear();
+            if (_build) _builders.AddRange(people.Where(p => _pickedBuilders.Contains(p.Lasting)).Select(p => p.Lasting));
+            return;
+        }
+        int want = people.Count == 0 ? 0 : Math.Min(1 + people.Count / PeoplePerBuilder, MostBuilders);
+        _builders.RemoveAll(id => id == _medic && people.Count > 1 || id == _hauler || !people.Exists(p => p.Lasting == id));
+        if (_builders.Count > want) _builders.RemoveRange(want, _builders.Count - want);
+        if (_builders.Count == want) return;
+        var skills = stations.Where(s => !s.Dummy && s.Data.Stat > 0 && s.Data.Stat != (int)StatsEnumerated.Labouring && s.Data.Stat != (int)StatsEnumerated.Engineering)
+            .Select(s => s.Data.Stat).Distinct().ToList();
+        _builders.AddRange(people
+            .Where(p => !_builders.Contains(p.Lasting) && p.Lasting != _hauler && (p.Lasting != _medic || people.Count == 1))
+            .OrderByDescending(p => p.Skill((int)StatsEnumerated.Engineering) - (skills.Count == 0 ? 0 : skills.Max(p.Skill) / 2)).ThenBy(p => p.Slot)
+            .Take(want - _builders.Count).Select(p => p.Lasting).ToList());
     }
 
     void TakeOver(World world, Person person)
@@ -234,11 +289,11 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         if (!_roles || people.Count < HaulerFrom || stores.Count == 0 || !people.Exists(p => p.Lasting == _hauler)) _hauler = 0;
         if (!_roles) return;
         if (_medic == 0)
-            _medic = people.Where(p => p.Lasting != _hauler).OrderByDescending(p => p.Skill((int)StatsEnumerated.Medic) + (HasKit(p) ? 15 : 0)).ThenBy(p => p.Slot)
+            _medic = people.Where(p => p.Lasting != _hauler && (people.Count == 1 || !_builders.Contains(p.Lasting))).OrderByDescending(p => p.Skill((int)StatsEnumerated.Medic) + (HasKit(p) ? 15 : 0)).ThenBy(p => p.Slot)
                 .FirstOrDefault()?.Lasting ?? 0;
         if (_hauler != 0 || people.Count < HaulerFrom || stores.Count == 0) return;
         var skilled = stations.Where(s => !s.Dummy && s.Data.Stat > 0 && (s.Data.IsCrafting || s.Data.IsResearch || s.Data.Farm is not null)).Select(s => s.Data.Stat).Distinct().ToList();
-        _hauler = people.Where(p => p.Lasting != _medic).OrderBy(p => skilled.Count == 0 ? 0 : skilled.Max(p.Skill)).ThenBy(p => p.Slot).First().Lasting;
+        _hauler = people.Where(p => p.Lasting != _medic && !_builders.Contains(p.Lasting)).OrderBy(p => skilled.Count == 0 ? 0 : skilled.Max(p.Skill)).ThenBy(p => p.Slot).FirstOrDefault()?.Lasting ?? 0;
     }
 
     const int KitFunction = 1;   // the game's item function of a first aid kit
@@ -535,8 +590,8 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         return (jobs, train);
     }
 
-    // A managed character's job list is only what the work manager gives them: the medic's or hauler's jobs, their station, its
-    // backups, then training. Their own jobs (building, guarding) wait in _own until it lets go of them. Nothing changes when the list already matches,
+    // A managed character's job list is only what the work manager gives them: the medic's, builder's or hauler's jobs, their station, its
+    // backups, then training. Their own jobs (guarding) wait in _own until it lets go of them. Nothing changes when the list already matches,
     // so the game isn't made to replan
     static void Write(CharacterCold cold, List<(TaskType Row, string? Site)> role, List<(TaskType Row, string Site)> work, List<(TaskType Row, string Site)> train)
     {
@@ -598,7 +653,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         }
     }
 
-    void Publish(List<Station> stations, List<Person> everyone, List<Person> managed, List<Person> near)
+    void Publish(List<Station> stations, List<Person> everyone, List<Person> managed, List<Person> near, bool building)
     {
         var views = stations.Select(s => new StationView(s.Config.Site, s.Name, SkillName(s.Data.Stat), s.Dummy, s.Cap, s.Max, s.Config.Rule,
             s.Config.Threshold, s.Config.Workers,
@@ -616,10 +671,13 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
                 : "Free";
             if (isManaged && _enabled && p.Lasting == _hauler) doing = "Hauler";
             if (isManaged && _enabled && p.Lasting == _medic) doing = HasKit(p) ? "Medic, " + doing : "Medic (needs a kit), " + doing;
-            return new PersonView(p.Lasting, p.Id, p.Cold.Name, isManaged, doing);
+            bool builder = isManaged && _enabled && _builders.Contains(p.Lasting);
+            if (builder) doing = building ? "Builder" : "Builder, " + doing;
+            return new PersonView(p.Lasting, p.Id, p.Cold.Name, isManaged, doing) { Builder = builder, Engineering = (int)p.Skill((int)StatsEnumerated.Engineering) };
         }).ToList();
 
-        Published = new WorkView(_enabled, _autoTrain, _weaponXp, _autoPlan, _supply, views, people) { Categories = [.. _categories], Roles = _roles };
+        Published = new WorkView(_enabled, _autoTrain, _weaponXp, _autoPlan, _supply, views, people) { Categories = [.. _categories], Roles = _roles,
+            Builders = !_build ? BuilderMode.Off : _pickedBuilders.Count > 0 ? BuilderMode.Picked : BuilderMode.Auto, Building = _enabled && building };
 
         if (debugPath is not null) Dump(stations, everyone, managed);
     }
@@ -635,7 +693,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
             var lines = new List<string>
             {
                 $"work manager debug, written {DateTime.Now:HH:mm:ss}",
-                $"managing {_enabled}, auto plan {_autoPlan}, keep topped up {_supply}, auto-train {_autoTrain}, weapon XP {_weaponXp}, medic and hauler {_roles}; {stations.Count} stations, "
+                $"managing {_enabled}, auto plan {_autoPlan}, keep topped up {_supply}, auto-train {_autoTrain}, weapon XP {_weaponXp}, medic and hauler {_roles}, builders {(_build ? _builders.Count : "off")}{(Published.Building ? " (building)" : "")}; {stations.Count} stations, "
                     + $"{managed.Count} managed of {everyone.Count} people",
                 "",
                 "STATIONS (priority order): rule, workers wanted/max, assigned",
@@ -654,7 +712,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
             {
                 var at = stations.Find(s => s.Assigned.Contains(p));
                 string skills = string.Join(" ", WorkSkills.Select(k => $"{Short(k)}{(int)p.Skill((int)k)}"));
-                lines.Add($"- {p.Cold.Name}{(managed.Contains(p) ? "" : " (not managed)")}{(p.Lasting == _medic ? " (medic)" : p.Lasting == _hauler ? " (hauler)" : "")}");
+                lines.Add($"- {p.Cold.Name}{(managed.Contains(p) ? "" : " (not managed)")}{(p.Lasting == _medic ? " (medic)" : p.Lasting == _hauler ? " (hauler)" : "")}{(_builders.Contains(p.Lasting) ? " (builder)" : "")}");
                 lines.Add($"    skills: {skills}");
                 if (_fills.TryGetValue(p.Id, out var fill)) lines.Add($"    filling or harvesting first: {string.Join(", ", fill.Select(f => f.Name))}");
                 lines.Add($"    assigned: {at?.Name ?? "nothing"}; now: {p.Cold.Running?.Row} {(p.Cold.Operating ? "operating " + Site(p.Cold.OperateSite) : "not operating")}");
@@ -691,7 +749,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
     public void Write(Stream stream)
     {
         using var w = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
-        w.Write(7);
+        w.Write(8);
         w.Write(_enabled);
         w.Write(_autoTrain);
         w.Write(_weaponXp);
@@ -730,13 +788,19 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         }
         w.Write(_given.Count);
         foreach (ulong id in _given.Order()) w.Write(id);
+        w.Write(_build);
+        w.Write(_pickedBuilders.Count);
+        foreach (ulong id in _pickedBuilders.Order()) w.Write(id);
+        w.Write(_builders.Count);
+        foreach (ulong id in _builders) w.Write(id);
+        w.Write(_buildUntil);
     }
 
     public void Read(Stream stream)
     {
         using var r = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
         int version = r.ReadInt32();
-        if (version is not (1 or 2 or 3 or 4 or 5 or 6 or 7)) return;
+        if (version is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8)) return;
         _enabled = r.ReadBoolean();
         _autoTrain = r.ReadBoolean();
         _weaponXp = r.ReadBoolean();
@@ -787,6 +851,15 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         }
         int given = version < 7 ? 0 : r.ReadInt32();
         for (int i = 0; i < given; i++) _given.Add(r.ReadUInt64());
+        (_build, _buildUntil) = (version < 8 || r.ReadBoolean(), 0);   // older saves start with the work manager picking
+        _pickedBuilders.Clear();
+        _builders.Clear();
+        if (version >= 8)
+        {
+            for (int i = r.ReadInt32(); i > 0; i--) _pickedBuilders.Add(r.ReadUInt64());
+            for (int i = r.ReadInt32(); i > 0; i--) _builders.Add(r.ReadUInt64());
+            _buildUntil = r.ReadInt64();
+        }
         _wiped.Clear();
         if (version >= 7) return;
         _wiped.UnionWith(_own.Keys);

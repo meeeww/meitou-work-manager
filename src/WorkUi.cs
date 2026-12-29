@@ -131,6 +131,11 @@ sealed class WorkUi(ModContext context) : IUiExtension
     internal void ToggleFlag(string which)
     {
         var v = WorkSystem.Published;
+        if (which == "builders")
+        {
+            SetBuilders(v.Builders == BuilderMode.Off);
+            return;
+        }
         bool enabled = v.Enabled ^ (which == "enabled"), train = v.AutoTrain ^ (which == "train"), xp = v.WeaponXp ^ (which == "xp"),
             plan = v.AutoPlan ^ (which == "plan"), supply = v.Supply ^ (which == "supply"), roles = v.Roles ^ (which == "roles");
         Send(EditKind.SetFlags, a: (enabled ? 1 : 0) | (train ? 2 : 0) | (xp ? 4 : 0) | (plan ? 8 : 0) | (supply ? 16 : 0) | (roles ? 32 : 0));
@@ -149,6 +154,9 @@ sealed class WorkUi(ModContext context) : IUiExtension
         var next = change(station);
         Send(EditKind.SetRule, station.Site, (int)next.Rule, next.Threshold, next.Workers);
     }
+
+    internal void SetBuilders(bool on) => Send(EditKind.SetBuilders, a: on ? 1 : 0);
+    internal void SetBuilder(ulong person, bool on) => Send(EditKind.SetBuilder, a: on ? 1 : 0, person: person);
 
     internal void Manage(string argument)
     {
@@ -202,7 +210,7 @@ sealed class WorkUi(ModContext context) : IUiExtension
     UiNode Toolbar(WorkView view, float width)
     {
         var bar = new UiNode("toolbar") { Placement = new UiPlacement(width, ToolH), Flow = UiFlow.Row, Gap = Gap };
-        float bw = (width - 5 * Gap) / 6;
+        float bw = (width - 6 * Gap) / 7;
         bar.Children.Add(Toggle("plan", view.AutoPlan ? "Auto plan: on" : "Auto plan: off", view.AutoPlan, bw,
             "On: the work manager orders the stations and sets their rules and workers itself, from your stations and people. "
             + "Moving a station or changing its rule turns this off"));
@@ -216,6 +224,8 @@ sealed class WorkUi(ModContext context) : IUiExtension
             "At a melee attack dummy, the weapon you hold also gains skill, up to the dummy's cap"));
         bar.Children.Add(Toggle("roles", view.Roles ? "Medic, hauler: on" : "Medic, hauler: off", view.Roles, bw,
             "Your best medic also treats and rescues people, and in a base of six or more one person hauls to storage"));
+        bar.Children.Add(Toggle("builders", view.Builders == BuilderMode.Off ? "Builders: off" : "Builders: on", view.Builders != BuilderMode.Off, bw,
+            "A few people build and repair whenever there's something to do. Everyone else keeps working"));
         return bar;
     }
 

@@ -83,6 +83,8 @@ The mod plans again every 10 seconds of game time, and right after you change an
 
 **Keeps a medic and a hauler.** Your best medic also treats, splints and rescues people, and goes back to their own work after. They need a first aid kit on them. With six or more managed people, the one your benches need least does nothing but carry things to storage.
 
+**Has its own builders.** Place a building and one to four of your people go and build it, while everyone else keeps working. They repair damaged buildings and doors too. When there's nothing to build, or no materials for it, they go back to their normal work.
+
 **Trains idle people.** Anyone with nothing to do trains on your dummies until they reach the dummy's cap. With **Weapon XP** on, a melee attack dummy also raises the skill of the weapon they're holding, at half the dummy's rate.
 
 **Says "Inventory full".** When someone stops harvesting because the farm's store is full and walks off to carry the crop away, the words float over their head.
@@ -134,6 +136,8 @@ The mod plans again every 10 seconds of game time, and right after you change an
 
 **People**, bottom right, shows what each person is doing, and who the medic and the hauler are. Turn **Managed** off for one of them and someone else takes over.
 
+**Builders** is a row at the top of the station list. On **Auto** the mod picks them: one, and one more for every 8 people, up to four. It looks for good engineers your stations can spare. Click someone's switch in the list to add or remove them yourself, or pick **Off** if you'd rather send people to build by hand.
+
 **Jailers** is the first row in the station list when you also have [Meitou Recruit](https://github.com/sivert-io/meitou-recruit). Pick whether they break your prisoners or win them over, and who does it. Each prisoner is listed with their Hunger, Loyalty, Despair and a rough guess of the time left, and you can break, win over or recruit them one by one. Jailers keep their other work and see to prisoners first.
 
 <details>
@@ -144,6 +148,7 @@ The mod plans again every 10 seconds of game time, and right after you change an
 3. Crafting and research benches only take someone with skill 15 or more. If nobody free is that good, the bench stays empty.
 4. Each managed person gets a job list, in this order:
    - first aid and rescue, if they're the medic or you gave them the job
+   - building and repairing, if they're a builder and there's something to build
    - a ripe farm to harvest or an empty machine to fill, if they were picked for one
    - their own station
    - 4 backups from the top priority categories, spread so different people cover different farms

@@ -129,15 +129,15 @@ static class MeitouWindow
         c.PaperCard(new UiRect(x, well.Y + 4 + offset / most * (track - thumb), 6 * s, thumb), 3 * s);
     }
 
-    const string JailersRow = "#jailers";   // the selected row when it's the jailers, not a station
+    const string JailersRow = "#jailers", BuildersRow = "#builders";   // the selected row when it's the jailers or builders, not a station
 
     static void Stations(IMeitouCanvas c, WorkUi ui, WorkView view, UiRect r, UiTokens t)
     {
         float s = c.Scale, headH = 20 * s, rowH = 26 * s, gap = 4 * s;
         c.Text(view.AutoPlan ? "Stations, highest priority first (auto plan)" : "Stations, highest priority first", r.X, r.Y, 12, t.BrassLight, true);
         var well = new UiRect(r.X, r.Y + headH, r.Width, r.Height - headH);
-        int jailerRows = Jailers.Available ? 1 : 0;
-        float content = (view.Stations.Count + jailerRows) * (rowH + gap) + gap;
+        int jailerRows = Jailers.Available ? 1 : 0, extraRows = jailerRows + 1;
+        float content = (view.Stations.Count + extraRows) * (rowH + gap) + gap;
         float offset = c.BeginScrollWell("stations", well, content);
 
         string? chosen = ui.Selected ?? view.Stations.FirstOrDefault()?.Site;
@@ -157,6 +157,17 @@ static class MeitouWindow
             }
             y += rowH + gap;
         }
+        if (y >= well.Y && y + rowH <= well.Y + well.Height)
+        {
+            bool on = chosen == BuildersRow;
+            var row = new UiRect(x, y, w, rowH);
+            if (c.Button("builders", row, "", selected: on, tooltip: "Who builds and repairs. Everyone else keeps working")) ui.Selected = BuildersRow;
+            c.Text("Builders", row.X + 8 * s, row.Y + 6 * s, 12, on ? t.SelectedInk : t.Main);
+            string right = view.Builders == BuilderMode.Off ? "off"
+                : $"{(view.Building ? "Building" : view.Builders == BuilderMode.Auto ? "auto" : "Picked")}  {view.People.Count(p => p.Builder)}";
+            c.Text(right, row.X + row.Width - Measure(right, s) - 8 * s, row.Y + 6 * s, 11, on ? t.SelectedInk : t.GreyedBright);
+        }
+        y += rowH + gap;
         if (view.Stations.Count == 0) c.Text("No finished stations yet. Build a bench, farm or training dummy.", x, y + 4 * s, 12, t.Main);
         string auto = view.AutoPlan ? " (turns the auto plan off)" : "";
         for (int i = 0; i < view.Stations.Count; i++, y += rowH + gap)
@@ -189,6 +200,11 @@ static class MeitouWindow
         if (ui.Selected == JailersRow && Jailers.Available)
         {
             JailerDetail(c, view, r, t);
+            return;
+        }
+        if (ui.Selected == BuildersRow)
+        {
+            BuilderDetail(c, ui, view, r, t);
             return;
         }
         c.Well(r);
@@ -240,6 +256,49 @@ static class MeitouWindow
             c.KeyValue(new UiRect(x, y, w, line), name, $"{st.Skill} {skill}");
             y += line;
         }
+    }
+
+    // Who builds: nobody, the work manager's pick, or the player's. Clicking a person starts from who builds now
+    static void BuilderDetail(IMeitouCanvas c, WorkUi ui, WorkView view, UiRect r, UiTokens t)
+    {
+        float s = c.Scale, pad = 10 * s, rowH = 24 * s, gap = 3 * s, x = r.X + pad, w = r.Width - 2 * pad, y = r.Y + pad;
+        c.Text("Builders", x, y, 15, t.BrassLight);
+        y += 26 * s;
+        float mw = (w - 4 * s) / 2;
+        if (c.Button("buildauto", new UiRect(x, y, mw, 26 * s), "Auto", selected: view.Builders == BuilderMode.Auto,
+            tooltip: "Picks good engineers your stations can spare: one, and one more for every 8 people") && view.Builders != BuilderMode.Auto)
+            ui.SetBuilders(true);
+        if (c.Button("buildoff", new UiRect(x + mw + 4 * s, y, mw, 26 * s), "Off", selected: view.Builders == BuilderMode.Off,
+            tooltip: "Nobody builds or repairs by themselves") && view.Builders != BuilderMode.Off)
+            ui.SetBuilders(false);
+        y += 32 * s;
+        c.Text(view.Builders switch
+        {
+            BuilderMode.Off => "Nobody builds or repairs by themselves.",
+            BuilderMode.Picked => "The people you picked build and repair.",
+            _ => "Good engineers your stations can spare build and repair.",
+        }, x, y, 12, t.GreyedBright);
+        y += 17 * s;
+        c.Text("With nothing to build they do normal work.", x, y, 12, t.GreyedBright);
+        y += 24 * s;
+
+        var well = new UiRect(r.X, y, r.Width, r.Y + r.Height - y);
+        var people = view.People.Where(p => p.Managed).OrderByDescending(p => p.Engineering).ToList();
+        float content = people.Count * (rowH + gap) + gap, offset = c.BeginScrollWell("builder-people", well, content);
+        float left = well.X + 8 * s, right = well.X + well.Width - 18 * s, bw = 86 * s, skillW = 110 * s;
+        y = well.Y + gap - offset;
+        for (int i = 0; i < people.Count; i++, y += rowH + gap)
+        {
+            if (y < well.Y || y + rowH > well.Y + well.Height) continue;   // the game's buttons ignore the well's clip, so only whole rows
+            var p = people[i];
+            c.Text(Cut(p.Name, right - bw - skillW - left - 6 * s, s), left, y + 5 * s, 12, t.Main);
+            c.Text($"Engineering {p.Engineering}", right - bw - skillW, y + 5 * s, 12, t.GreyedBright);
+            if (c.StanceToggle("build" + p.Id, new UiRect(right - bw, y, bw, rowH), p.Builder ? "Builder" : "Off", p.Builder,
+                tooltip: p.Builder ? "Click to take the job away" : "Click to make them a builder"))
+                ui.SetBuilder(p.Id, !p.Builder);
+        }
+        c.EndScrollWell();
+        ScrollBar(c, well, content, offset);
     }
 
     static readonly (int Mode, string Name, string Text, string Tooltip)[] JailerModes =
