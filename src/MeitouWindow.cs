@@ -33,165 +33,133 @@ static class MeitouWindow
     static void Draw(WorkUi ui, IMeitouCanvas c, UiRect r)
     {
         var view = WorkSystem.Published;
-        float s = c.Scale, pad = 10 * s, gap = 8 * s;
+        float s = c.Scale, pad = 12 * s, gap = 16 * s;
         var t = c.Tokens;
 
-        // Toolbar: six switches
-        float barH = 28 * s, bw = (r.Width - 2 * pad - 5 * gap) / 6, x = r.X + pad, y = r.Y + pad * 0.5f;
-        Switch(c, ui, "plan", view.AutoPlan ? "Auto plan: on" : "Auto plan: off", view.AutoPlan, new UiRect(x, y, bw, barH),
-            "On: the work manager orders the stations and sets their rules and workers itself, from your stations and people. "
+        // The switches in three groups: everything on or off, what gets planned, and training
+        float barH = 28 * s, inside = 6 * s, between = 22 * s, bw = (r.Width - 2 * pad - 3 * inside - 2 * between) / 6, x = r.X + pad, y = r.Y + pad * 0.6f;
+        void Next(string flag, string label, bool on, string tooltip, bool last = false)
+        {
+            if (c.StanceToggle("flag-" + flag, new UiRect(x, y, bw, barH), label, on, tooltip: tooltip)) ui.ToggleFlag(flag);
+            x += bw + (last ? between : inside);
+        }
+        Next("enabled", "Managing", view.Enabled, "The work manager gives people their jobs. Off: everyone gets their own jobs back", last: true);
+        Next("plan", "Auto plan", view.AutoPlan, "The work manager orders the stations and sets their rules and workers itself, from your stations and people. "
             + "Moving a station or changing its rule turns this off");
-        Switch(c, ui, "supply", view.Supply ? "Topped up: on" : "Topped up: off", view.Supply, new UiRect(x + (bw + gap), y, bw, barH),
-            "On: a farm out of water or a machine with an empty input that nobody works gets someone to fill it first, before they go back "
+        Next("supply", "Topped up", view.Supply, "A farm out of water or a machine with an empty input that nobody works gets someone to fill it first, before they go back "
             + "to their own work");
-        x += bw + gap;
-        Switch(c, ui, "enabled", view.Enabled ? "Managing: on" : "Managing: off", view.Enabled, new UiRect(x + (bw + gap), y, bw, barH),
-            "Off: everyone gets their own jobs back");
-        Switch(c, ui, "train", view.AutoTrain ? "Auto-train: on" : "Auto-train: off", view.AutoTrain, new UiRect(x + 2 * (bw + gap), y, bw, barH),
-            "People with nothing to do train on your dummies until they reach each dummy's cap");
-        Switch(c, ui, "xp", view.WeaponXp ? "Weapon XP: on" : "Weapon XP: off", view.WeaponXp, new UiRect(x + 3 * (bw + gap), y, bw, barH),
-            "At a melee attack dummy, the weapon you hold also gains skill, up to the dummy's cap");
+        Next("roles", "Medic, hauler", view.Roles, "Your best medic also treats and rescues people, and in a base of six or more one person hauls to storage. The medic has to carry a first aid kit", last: true);
+        Next("train", "Auto-train", view.AutoTrain, "People with nothing to do train on your dummies until they reach each dummy's cap");
+        Next("xp", "Weapon XP", view.WeaponXp, "At a melee attack dummy, the weapon you hold also gains skill, up to the dummy's cap");
 
-        Switch(c, ui, "roles", view.Roles ? "Medic, hauler: on" : "Medic, hauler: off", view.Roles, new UiRect(x + 4 * (bw + gap), y, bw, barH),
-            "On: your best medic also treats and rescues people, and in a base of six or more one person hauls to storage. The medic has to carry a first aid kit");
-
-        float top = Priorities(c, ui, view, r.X + pad, y + barH + gap, r.Width - 2 * pad), bottom = r.Y + r.Height - pad;
+        float top = Priorities(c, ui, view, r.X + pad, y + barH + 14 * s, r.Width - 2 * pad) + 14 * s, bottom = r.Y + r.Height - pad;
         float leftW = (r.Width - 2 * pad - gap) * 0.52f, rightX = r.X + pad + leftW + gap, rightW = r.X + r.Width - pad - rightX;
         Stations(c, ui, view, new UiRect(r.X + pad, top, leftW, bottom - top), t);
 
-        float detailH = (bottom - top) * (ui.Selected == JailersRow && Jailers.Available ? 0.72f : 0.55f);   // the prisoners need the room
+        float detailH = (bottom - top) * (ui.Selected == JailersRow && Jailers.Available ? 0.7f : 0.56f);   // the prisoners need the room
         Detail(c, ui, view, new UiRect(rightX, top, rightW, detailH), t);
         People(c, ui, view, new UiRect(rightX, top + detailH + gap, rightW, bottom - top - detailH - gap), t);
     }
 
-    // Two rows under the toolbar: focus presets, then the categories in priority order (click one to move it up). Returns the y below them
     static Category? _picked;   // the category picked up to move, if any
+    static Category? _madeWith;
+    static WorkView? _madeFor;
+    static (string, string?)[] _presets = [], _order = [];
 
+    // Two rows under the toolbar: focus presets, then the categories in priority order. Returns the y below them
     static float Priorities(IMeitouCanvas c, WorkUi ui, WorkView view, float x, float y, float width)
     {
-        float s = c.Scale, h = 26 * s, gap = 6 * s, labelW = 70 * s;
-        var t = c.Tokens;
-        string auto = view.AutoPlan ? "" : ". Turns the auto plan on";
-
-        c.Text("Focus", x, y + 6 * s, 12, t.BrassLight, true);
-        float pw = (width - labelW - (Categories.Presets.Length - 1) * gap) / Categories.Presets.Length;
-        for (int i = 0; i < Categories.Presets.Length; i++)
+        float s = c.Scale, h = 26 * s, gap = 6 * s, labelW = 74 * s;
+        // The same texts every frame, so they're only made again when something changed
+        if (!ReferenceEquals(view, _madeFor) || _picked != _madeWith)
         {
-            var (name, tooltip, order) = Categories.Presets[i];
-            bool current = view.Categories.SequenceEqual(order);
-            if (c.Button("preset" + i, new UiRect(x + labelW + i * (pw + gap), y, pw, h), name, selected: current, tooltip: tooltip + auto))
-                ui.SetCategories(order);
+            (_madeFor, _madeWith) = (view, _picked);
+            string auto = view.AutoPlan ? "" : ". Turns the auto plan on";
+            _presets = [.. Categories.Presets.Select(p => (p.Name, (string?)(p.Tooltip + auto)))];
+            _order = [.. view.Categories.Select((category, i) => ($"{i + 1}  {Categories.Label(category)}",
+                (string?)((_picked is null ? $"{Categories.Describe(category)}. Click to pick it up, then click where it should go" : $"Move {Categories.Label(_picked.Value).ToLowerInvariant()} here") + auto)))];
         }
-        y += h + gap;
+
+        Look.Heading(c, "Focus", x, y + 7 * s);
+        int preset = Look.Options(c, "preset", new UiRect(x + labelW, y, width - labelW, h), _presets,
+            Array.FindIndex(Categories.Presets, p => view.Categories.SequenceEqual(p.Order)));
+        if (preset >= 0) ui.SetCategories(Categories.Presets[preset].Order);
+        y += h + 8 * s;
 
         // Click a category to pick it up, then click where it should go (the canvas has no drag and drop for mods)
-        c.Text("Priority", x, y + 6 * s, 12, t.BrassLight, true);
+        Look.Heading(c, "Order", x, y + 7 * s);
         int n = view.Categories.Count;
-        float cw = (width - labelW - (n - 1) * gap) / n;
         if (_picked is { } p && !view.Categories.Contains(p)) _picked = null;
-        for (int i = 0; i < n; i++)
+        int pressed = Look.Options(c, "cat", new UiRect(x + labelW, y, width - labelW, h), _order,
+            _picked is { } held ? view.Categories.ToList().IndexOf(held) : -1);
+        y += h + 5 * s;
+        if (_picked is null) c.Text("1 gets people first. To change it, click one and then the place it should have.", x + labelW, y, 11, c.Tokens.GreyedBright);
+        else
         {
-            var category = view.Categories[i];
-            string tip = _picked is null ? $"{Categories.Describe(category)}. Click to pick it up, then click where it should go"
-                : _picked == category ? "Click again to put it back"
-                : $"Move {Categories.Label(_picked.Value).ToLowerInvariant()} here";
-            if (c.Button("cat" + category, new UiRect(x + labelW + i * (cw + gap), y, cw, h), Categories.Label(category),
-                selected: _picked == category, tooltip: tip + auto))
-            {
-                if (_picked is not { } picked) _picked = category;
-                else
-                {
-                    if (picked != category) ui.MoveCategory(picked, i);
-                    _picked = null;
-                }
-            }
+            float after = c.Text($"Now click the place {Categories.Label(_picked.Value).ToLowerInvariant()} should have.", x + labelW, y, 11, c.Tokens.BrassLight);
+            if (c.Button("putback", new UiRect(x + labelW + after + 10 * s, y - 2 * s, 74 * s, 19 * s), "Put back")) _picked = null;
         }
-        c.Text(_picked is null ? "high  >  low" : "now click where it goes", x + labelW, y + h + 2 * s, 10, t.GreyedBright, false);
-        y += 14 * s;
-        return y + h + gap;
-    }
-
-    static void Switch(IMeitouCanvas c, WorkUi ui, string flag, string label, bool on, UiRect rect, string tooltip)
-    {
-        // The game's own on/off switch (the stance toggles' look), so on and off read at a glance
-        if (c.StanceToggle("flag-" + flag, rect, label, on, tooltip: tooltip)) ui.ToggleFlag(flag);
-    }
-
-    // The scroll well already takes the wheel and a drag on its right edge, but draws no bar. This draws one where the game takes the drag
-    // (the same sizes as the game's own scroll: 4 px above and below, a thumb of at least 20)
-    static void ScrollBar(IMeitouCanvas c, UiRect well, float content, float offset)
-    {
-        float most = content - well.Height;
-        if (most <= 1) return;
-        float s = c.Scale, track = MathF.Max(16, well.Height - 8), thumb = Math.Clamp(track * well.Height / content, MathF.Min(track, 20), track);
-        float x = well.X + well.Width - 9 * s;
-        c.Well(new UiRect(x, well.Y + 4, 6 * s, track), 3 * s);
-        c.PaperCard(new UiRect(x, well.Y + 4 + offset / most * (track - thumb), 6 * s, thumb), 3 * s);
+        if (pressed >= 0)
+        {
+            if (_picked is { } moving) ui.MoveCategory(moving, pressed);
+            _picked = _picked is null ? view.Categories[pressed] : null;
+        }
+        return y + 16 * s;
     }
 
     const string JailersRow = "#jailers", BuildersRow = "#builders";   // the selected row when it's the jailers or builders, not a station
 
     static void Stations(IMeitouCanvas c, WorkUi ui, WorkView view, UiRect r, UiTokens t)
     {
-        float s = c.Scale, headH = 20 * s, rowH = 26 * s, gap = 4 * s;
-        c.Text(view.AutoPlan ? "Stations, highest priority first (auto plan)" : "Stations, highest priority first", r.X, r.Y, 12, t.BrassLight, true);
-        var well = new UiRect(r.X, r.Y + headH, r.Width, r.Height - headH);
-        int jailerRows = Jailers.Available ? 1 : 0, extraRows = jailerRows + 1;
-        float content = (view.Stations.Count + extraRows) * (rowH + gap) + gap;
-        float offset = c.BeginScrollWell("stations", well, content);
-
+        float s = c.Scale, headH = 20 * s, rowH = 27 * s, y = r.Y;
         string? chosen = ui.Selected ?? view.Stations.FirstOrDefault()?.Site;
-        float y = well.Y + gap - offset, x = well.X + 6 * s, w = well.Width - 12 * s - 10 * s;
-        if (jailerRows > 0)
-        {
-            if (y >= well.Y && y + rowH <= well.Y + well.Height)
-            {
-                bool on = chosen == JailersRow;
-                var row = new UiRect(x, y, w, rowH);
-                if (c.Button("jailers", row, "", selected: on, tooltip: "Who looks after your prisoners, and how (from the Recruit mod)")) ui.Selected = JailersRow;
-                c.Text("Jailers", row.X + 8 * s, row.Y + 6 * s, 12, on ? t.SelectedInk : t.Main);
-                int count = view.People.Count(p => Jailers.Has(p.Id));
-                string right = Jailers.Mode switch { Jailers.Break => "Break", Jailers.WinOver => "Win over", _ => "off" };
-                if (Jailers.Mode != Jailers.Off) right += count == 0 ? "  auto" : $"  {count}";
-                c.Text(right, row.X + row.Width - Measure(right, s) - 8 * s, row.Y + 6 * s, 11, on ? t.SelectedInk : t.GreyedBright);
-            }
-            y += rowH + gap;
-        }
-        if (y >= well.Y && y + rowH <= well.Y + well.Height)
-        {
-            bool on = chosen == BuildersRow;
-            var row = new UiRect(x, y, w, rowH);
-            if (c.Button("builders", row, "", selected: on, tooltip: "Who builds and repairs. Everyone else keeps working")) ui.Selected = BuildersRow;
-            c.Text("Builders", row.X + 8 * s, row.Y + 6 * s, 12, on ? t.SelectedInk : t.Main);
-            string right = view.Builders == BuilderMode.Off ? "off"
-                : $"{(view.Building ? "Building" : view.Builders == BuilderMode.Auto ? "auto" : "Picked")}  {view.People.Count(p => p.Builder)}";
-            c.Text(right, row.X + row.Width - Measure(right, s) - 8 * s, row.Y + 6 * s, 11, on ? t.SelectedInk : t.GreyedBright);
-        }
-        y += rowH + gap;
-        if (view.Stations.Count == 0) c.Text("No finished stations yet. Build a bench, farm or training dummy.", x, y + 4 * s, 12, t.Main);
-        string auto = view.AutoPlan ? " (turns the auto plan off)" : "";
-        for (int i = 0; i < view.Stations.Count; i++, y += rowH + gap)
-        {
-            if (y < well.Y || y + rowH > well.Y + well.Height) continue;   // the game's buttons ignore the well's clip, so only whole rows
-            var st = view.Stations[i];
-            float sb = rowH;
-            if (c.Button("up" + i, new UiRect(x, y, sb, rowH), "^", tooltip: "Higher priority" + auto)) ui.Move(st.Site, -1);
-            if (c.Button("dn" + i, new UiRect(x + sb + 3 * s, y, sb, rowH), "v", tooltip: "Lower priority" + auto)) ui.Move(st.Site, +1);
 
-            var row = new UiRect(x + 2 * (sb + 3 * s), y, w - 2 * (sb + 3 * s), rowH);
-            bool isChosen = st.Site == chosen;
-            int want = Math.Min(st.Workers, st.MaxWorkers);
-            string fill = st.Rule == StationRule.Off ? "off" : $"{st.Assigned.Count}/{want}";
-            if (c.Button("pick" + i, row, "", selected: isChosen,
-                tooltip: $"{st.Name}: uses {st.Skill}" + (st.Dummy ? $", trains up to {st.Cap}" : "")))
-                ui.Selected = st.Site;
-            var ink = isChosen ? t.SelectedInk : t.Main;
-            c.Text($"{i + 1}. {st.Name}", row.X + 8 * s, row.Y + 6 * s, 12, ink);
-            string right = $"{Rules.Label(st.Rule, st.Threshold)}  {fill}";
-            c.Text(right, row.X + row.Width - Measure(right, s) - 8 * s, row.Y + 6 * s, 11, isChosen ? ink : t.GreyedBright);
+        // The jobs that aren't at a station, on their own
+        Look.Heading(c, "Jobs", r.X, y);
+        y += headH;
+        float half = Jailers.Available ? (r.Width - 6 * s) / 2 : r.Width;
+        if (Jailers.Available)
+        {
+            int count = view.People.Count(p => Jailers.Has(p.Id));
+            string right = Jailers.Mode switch { Jailers.Break => "Break", Jailers.WinOver => "Win over", _ => "off" };
+            if (Jailers.Mode != Jailers.Off) right += count == 0 ? ", auto" : $", {count}";
+            Job(JailersRow, "Jailers", right, r.X, "Who looks after your prisoners, and how (from the Recruit mod)");
         }
-        c.EndScrollWell();
-        ScrollBar(c, well, content, offset);
+        Job(BuildersRow, "Builders", view.Builders == BuilderMode.Off ? "off"
+            : $"{(view.Building ? "building" : view.Builders == BuilderMode.Auto ? "auto" : "picked")}, {view.People.Count(p => p.Builder)}", r.X + r.Width - half, "Who builds and repairs. Everyone else keeps working");
+        void Job(string id, string name, string right, float x, string tooltip)
+        {
+            var row = new UiRect(x, y, half, rowH);
+            if (Look.Row(c, id, row, chosen == id, tooltip)) ui.Selected = id;
+            c.Text(name, row.X + 9 * s, row.Y + 7 * s, 12, chosen == id ? t.PaperLight : t.Main);
+            Look.Right(c, right, row.X + row.Width - 9 * s, row.Y + 7 * s, 11, t.GreyedBright);
+        }
+        y += rowH + 14 * s;
+
+        Look.Heading(c, "Stations, most important first", r.X, y);
+        if (view.AutoPlan) Look.Right(c, "Ordered by the auto plan", r.X + r.Width, y, 11, t.GreyedBright);
+        y += headH;
+        var well = new UiRect(r.X, y, r.Width, r.Y + r.Height - y);
+        if (view.Stations.Count == 0)
+        {
+            c.Well(well);
+            c.Text("No finished stations yet. Build a bench, farm or training dummy.", well.X + 10 * s, well.Y + 10 * s, 12, t.Main);
+            return;
+        }
+        Look.List(c, "stations", well, view.Stations.Count, rowH, (i, row) =>
+        {
+            var st = view.Stations[i];
+            bool on = st.Site == chosen;
+            int want = Math.Min(st.Workers, st.MaxWorkers);
+            string fill = st.Rule == StationRule.Off ? "off" : want == 0 ? "none" : $"{st.Assigned.Count} of {want}";
+            if (Look.Row(c, "pick" + i, row, on, $"{st.Name}: uses {st.Skill}" + (st.Dummy ? $", trains up to {st.Cap}" : ""))) ui.Selected = st.Site;
+            // Number, name, rule and workers each in their own column
+            float ty = row.Y + (row.Height - 13 * s) / 2, right = row.X + row.Width - 9 * s, rule = right - 144 * s;
+            Look.Right(c, (i + 1).ToString(CultureInfo.InvariantCulture), row.X + 26 * s, ty, 11, t.GreyedBright);
+            c.Text(Look.Fit(c, st.Name, rule - row.X - 42 * s, 12), row.X + 35 * s, ty, 12, on ? t.PaperLight : t.Main);
+            if (st.Rule != StationRule.Off) c.Text(Rules.Label(st.Rule, st.Threshold), rule, ty, 11, t.GreyedBright);
+            Look.Right(c, fill, right, ty, 11, st.Rule != StationRule.Off && st.Assigned.Count < want ? t.BrassLight : t.GreyedBright);
+        });
     }
 
     static void Detail(IMeitouCanvas c, WorkUi ui, WorkView view, UiRect r, UiTokens t)
@@ -213,23 +181,29 @@ static class MeitouWindow
         ui.Selected ??= st.Site;
 
         float x = r.X + pad, w = r.Width - 2 * pad, y = r.Y + pad;
-        c.Text(st.Name, x, y, 15, t.BrassLight);
-        y += 24 * s;
-        c.Text(st.Dummy ? $"Trains {st.Skill.ToLowerInvariant()} up to {st.Cap}" : $"Uses {st.Skill.ToLowerInvariant()}", x, y, 12, t.GreyedBright);
-        y += 22 * s;
-        c.Text("Who works here", x, y, 11, t.BrassLight, true);
+        // Moving it is done here and not on every line, so the buttons stay under the mouse while the station moves
+        float moveW = 98 * s;
+        int place = view.Stations.ToList().IndexOf(st);
+        string auto = view.AutoPlan ? ". Turns the auto plan off" : "";
+        c.Text(Look.Fit(c, st.Name, w - 2 * moveW - 16 * s, 15), x, y, 15, t.BrassLight);
+        if (c.Button("up", new UiRect(x + w - 2 * moveW - 5 * s, y, moveW, 26 * s), "Move up", disabled: place <= 0, tooltip: "More important" + auto)) ui.Move(st.Site, -1);
+        if (c.Button("down", new UiRect(x + w - moveW, y, moveW, 26 * s), "Move down", disabled: place >= view.Stations.Count - 1, tooltip: "Less important" + auto)) ui.Move(st.Site, +1);
+        y += 21 * s;
+        c.Text($"Number {place + 1}. " + (st.Dummy ? $"Trains {st.Skill.ToLowerInvariant()} up to {st.Cap}" : $"Uses {st.Skill.ToLowerInvariant()}"), x, y, 12, t.GreyedBright);
+        y += 28 * s;
+        Look.Heading(c, "Who works here", x, y);
         y += 18 * s;
 
-        float bw = (w - 2 * 4 * s) / 3, bh = 26 * s;
+        float bw = (w - 2 * 5 * s) / 3, bh = 26 * s;
         for (int i = 0; i < Rules.All.Length; i++)
         {
             var rule = Rules.All[i];
-            var rect = new UiRect(x + i % 3 * (bw + 4 * s), y + i / 3 * (bh + 4 * s), bw, bh);
-            if (c.Button("rule" + rule, rect, RuleButton(rule), selected: rule == st.Rule,
-                tooltip: RuleTooltip(rule) + (view.AutoPlan ? ". Changing it turns the auto plan off" : "")))
+            var rect = new UiRect(x + i % 3 * (bw + 5 * s), y + i / 3 * (bh + 5 * s), bw, bh);
+            if (Look.Option(c, "rule" + rule, rect, RuleButton(rule), rule == st.Rule,
+                RuleTooltip(rule) + (view.AutoPlan ? ". Changing it turns the auto plan off" : "")))
                 ui.SetRule(v => v with { Rule = rule });
         }
-        y += 2 * (bh + 4 * s) + 4 * s;
+        y += 2 * (bh + 5 * s) + 6 * s;
 
         if (st.Rule is StationRule.AtLeast or StationRule.Below)
         {
@@ -243,10 +217,10 @@ static class MeitouWindow
             Stepper(c, "wrk", "Workers", $"{Math.Min(st.Workers, st.MaxWorkers)} of {st.MaxWorkers}", new UiRect(x, y, w, line),
                 () => ui.SetRule(v => v with { Workers = Math.Max(0, v.Workers - 1) }),
                 () => ui.SetRule(v => v with { Workers = Math.Min(v.MaxWorkers, v.Workers + 1) }), t);
-            y += line + 6 * s;
+            y += line + 12 * s;
         }
 
-        c.Text("Assigned now", x, y, 11, t.BrassLight, true);
+        Look.Heading(c, "Working here now", x, y);
         y += 18 * s;
         if (st.Assigned.Count == 0)
             c.Text(st.Rule == StationRule.Off ? "Nobody: this station is off" : "Nobody fits the rule", x, y, 12, t.GreyedBright);
@@ -261,16 +235,12 @@ static class MeitouWindow
     // Who builds: nobody, the work manager's pick, or the player's. Clicking a person starts from who builds now
     static void BuilderDetail(IMeitouCanvas c, WorkUi ui, WorkView view, UiRect r, UiTokens t)
     {
-        float s = c.Scale, pad = 10 * s, rowH = 24 * s, gap = 3 * s, x = r.X + pad, w = r.Width - 2 * pad, y = r.Y + pad;
+        float s = c.Scale, x = r.X, w = r.Width, y = r.Y;
         c.Text("Builders", x, y, 15, t.BrassLight);
         y += 26 * s;
-        float mw = (w - 4 * s) / 2;
-        if (c.Button("buildauto", new UiRect(x, y, mw, 26 * s), "Auto", selected: view.Builders == BuilderMode.Auto,
-            tooltip: "Picks good engineers your stations can spare: one, and one more for every 8 people") && view.Builders != BuilderMode.Auto)
-            ui.SetBuilders(true);
-        if (c.Button("buildoff", new UiRect(x + mw + 4 * s, y, mw, 26 * s), "Off", selected: view.Builders == BuilderMode.Off,
-            tooltip: "Nobody builds or repairs by themselves") && view.Builders != BuilderMode.Off)
-            ui.SetBuilders(false);
+        int mode = Look.Options(c, "build", new UiRect(x, y, w, 26 * s), [("Auto", "Picks good engineers your stations can spare: one, and one more for every 8 people"),
+            ("Off", "Nobody builds or repairs by themselves")], view.Builders switch { BuilderMode.Auto => 0, BuilderMode.Off => 1, _ => -1 });
+        if (mode >= 0) ui.SetBuilders(mode == 0);
         y += 32 * s;
         c.Text(view.Builders switch
         {
@@ -284,21 +254,14 @@ static class MeitouWindow
 
         var well = new UiRect(r.X, y, r.Width, r.Y + r.Height - y);
         var people = view.People.Where(p => p.Managed).OrderByDescending(p => p.Engineering).ToList();
-        float content = people.Count * (rowH + gap) + gap, offset = c.BeginScrollWell("builder-people", well, content);
-        float left = well.X + 8 * s, right = well.X + well.Width - 18 * s, bw = 86 * s, skillW = 110 * s;
-        y = well.Y + gap - offset;
-        for (int i = 0; i < people.Count; i++, y += rowH + gap)
+        Look.List(c, "builder-people", well, people.Count, 26 * s, (i, row) =>
         {
-            if (y < well.Y || y + rowH > well.Y + well.Height) continue;   // the game's buttons ignore the well's clip, so only whole rows
             var p = people[i];
-            c.Text(Cut(p.Name, right - bw - skillW - left - 6 * s, s), left, y + 5 * s, 12, t.Main);
-            c.Text($"Engineering {p.Engineering}", right - bw - skillW, y + 5 * s, 12, t.GreyedBright);
-            if (c.StanceToggle("build" + p.Id, new UiRect(right - bw, y, bw, rowH), p.Builder ? "Builder" : "Off", p.Builder,
-                tooltip: p.Builder ? "Click to take the job away" : "Click to make them a builder"))
-                ui.SetBuilder(p.Id, !p.Builder);
-        }
-        c.EndScrollWell();
-        ScrollBar(c, well, content, offset);
+            if (Look.TickRow(c, "build" + p.Id, row, "Builder", p.Builder, tooltip: p.Builder ? "Click to take the job away" : "Click to make them a builder")) ui.SetBuilder(p.Id, !p.Builder);
+            float ty = row.Y + (row.Height - 13 * s) / 2, skill = row.X + row.Width - 210 * s;
+            c.Text(Look.Fit(c, p.Name, skill - row.X - 16 * s, 12), row.X + 9 * s, ty, 12, p.Builder ? t.PaperLight : t.Main);
+            c.Text($"Engineering {p.Engineering}", skill, ty, 12, t.GreyedBright);
+        });
     }
 
     static readonly (int Mode, string Name, string Text, string Tooltip)[] JailerModes =
@@ -313,19 +276,14 @@ static class MeitouWindow
     // How prisoners are handled, then each prisoner and who looks after them; the changes go to the Recruit mod
     static void JailerDetail(IMeitouCanvas c, WorkView view, UiRect r, UiTokens t)
     {
-        float s = c.Scale, pad = 10 * s, rowH = 24 * s, gap = 3 * s, x = r.X + pad, w = r.Width - 2 * pad, y = r.Y + pad;
+        float s = c.Scale, rowH = 26 * s, gap = 5 * s, x = r.X, w = r.Width, y = r.Y;
         c.Text("Jailers", x, y, 15, t.BrassLight);
         y += 24 * s;
-        c.Text("Your prisoners", x, y, 11, t.BrassLight, true);
+        Look.Heading(c, "Your prisoners", x, y);
         y += 18 * s;
         int mode = Jailers.Mode;
-        float mw = (w - 2 * 4 * s) / 3;
-        for (int i = 0; i < JailerModes.Length; i++)
-        {
-            var (value, name, _, tooltip) = JailerModes[i];
-            if (c.Button("jailmode" + i, new UiRect(x + i * (mw + 4 * s), y, mw, 26 * s), name, selected: value == mode, tooltip: tooltip) && value != mode)
-                Jailers.SetMode(value);
-        }
+        int press = Look.Options(c, "jailmode", new UiRect(x, y, w, 26 * s), [.. JailerModes.Select(m => (m.Name, (string?)m.Tooltip))], Array.FindIndex(JailerModes, m => m.Mode == mode));
+        if (press >= 0) Jailers.SetMode(JailerModes[press].Mode);
         y += 32 * s;
         c.Text(JailerModes.First(m => m.Mode == mode).Text, x, y, 12, t.GreyedBright);
         y += 22 * s;
@@ -333,7 +291,7 @@ static class MeitouWindow
         // One scroll well: the prisoners, then who looks after them
         var prisoners = Jailers.Prisoners;
         bool asks = Jailers.Asks;
-        float head = 20 * s, cellH = 44 * s;
+        float head = 22 * s, cellH = 48 * s;
         var well = new UiRect(r.X, y, r.Width, r.Y + r.Height - y);
         float content = 2 * head + 3 * gap + Math.Max(1, prisoners.Count) * (cellH + gap) + view.People.Count * (rowH + gap);
         float offset = c.BeginScrollWell("jailer-people", well, content);
@@ -341,7 +299,7 @@ static class MeitouWindow
         y = well.Y + gap - offset;
         bool Shows(float height) => y >= well.Y && y + height <= well.Y + well.Height;   // the game's buttons ignore the well's clip, so only whole rows
 
-        if (Shows(head)) c.Text("In your cages", left, y + 2 * s, 11, t.BrassLight, true);
+        if (Shows(head)) Look.Heading(c, "In your cages", left, y + 2 * s);
         y += head;
         if (prisoners.Count == 0)
         {
@@ -353,24 +311,24 @@ static class MeitouWindow
             if (!Shows(cellH)) continue;
             var p = prisoners[i];
             bool ready = p.HoursLeft == 0;
-            float joinW = 84 * s, winW = 70 * s, breakW = 52 * s, g = 3 * s, at = right - joinW;
+            float joinW = 90 * s, winW = 74 * s, breakW = 56 * s, g = 5 * s, at = right - joinW;
             if (ready && !p.Approved)
             {
-                if (c.Button("join" + i, new UiRect(at, y, joinW, rowH), "Recruit", selected: true, tooltip: $"{p.Name} is ready. Click and they join your squad"))
+                if (c.PaperButton("join" + i, new UiRect(at, y, joinW, rowH), "Recruit", tooltip: $"{p.Name} is ready. Click and they join your squad"))
                     Jailers.Approve(p.Who, true);
             }
-            else if (asks && c.StanceToggle("join" + i, new UiRect(at, y, joinW, rowH), p.Approved ? "Auto join" : "Ask me", p.Approved,
+            else if (asks && c.StanceToggle("join" + i, new UiRect(at, y, joinW, rowH), "Auto join", p.Approved,
                 tooltip: p.Approved ? "They join by themselves as soon as they're ready. Click to be asked first"
                     : "You're told when they're ready, and you decide. Click to let them join by themselves"))
                 Jailers.Approve(p.Who, !p.Approved);
-            at -= winW + g;
-            if (c.Button("jwin" + i, new UiRect(at, y, winW, rowH), "Win over", selected: p.Mode == Jailers.WinOver, tooltip: "Win over just this prisoner") && p.Mode != Jailers.WinOver)
+            at -= winW + 10 * s;
+            if (Look.Option(c, "jwin" + i, new UiRect(at, y, winW, rowH), "Win over", p.Mode == Jailers.WinOver, "Win over just this prisoner") && p.Mode != Jailers.WinOver)
                 Jailers.SetMode(p.Who, Jailers.WinOver);
             at -= breakW + g;
-            if (c.Button("jbrk" + i, new UiRect(at, y, breakW, rowH), "Break", selected: p.Mode == Jailers.Break, tooltip: "Break just this prisoner") && p.Mode != Jailers.Break)
+            if (Look.Option(c, "jbrk" + i, new UiRect(at, y, breakW, rowH), "Break", p.Mode == Jailers.Break, "Break just this prisoner") && p.Mode != Jailers.Break)
                 Jailers.SetMode(p.Who, Jailers.Break);
 
-            c.Text(Cut(p.Name, at - left - 6 * s, s), left, y + 5 * s, 12, t.Main);
+            c.Text(Look.Fit(c, p.Name, at - left - 6 * s, 12), left, y + 5 * s, 12, t.Main);
             string when = ready ? "ready to join" : p.HoursLeft < 0 ? "getting no closer" : p.HoursLeft < 1 ? "under an hour left"
                 : p.HoursLeft < 48 ? $"about {p.HoursLeft:0} h left" : $"about {p.HoursLeft / 24:0} days left";
             c.Text($"{(p.Out ? "Passed out.  " : "")}Hunger {p.Hunger * 100:0}   Loyalty {p.Loyalty:0}%   Despair {p.Despair:0}%   {when}", left, y + rowH + 3 * s, 11, t.GreyedBright);
@@ -378,40 +336,34 @@ static class MeitouWindow
 
         if (Shows(head)) c.Text(view.People.Any(p => Jailers.Has(p.Id)) ? "Who looks after them" : "Who looks after them: whoever is least busy", left, y + 2 * s, 11, t.BrassLight, true);
         y += head;
-        float bw = 86 * s;
         for (int i = 0; i < view.People.Count; i++, y += rowH + gap)
         {
             if (!Shows(rowH)) continue;
             var p = view.People[i];
             bool on = Jailers.Has(p.Id);
-            c.Text(Cut(p.Name, right - bw - left - 6 * s, s), left, y + 5 * s, 12, t.Main);
-            if (c.StanceToggle("jail" + i, new UiRect(right - bw, y, bw, rowH), on ? "Jailer" : "Off", on,
-                tooltip: on ? "Click to take the job away" : "Click to make them a jailer. They keep their other work and see to prisoners first"))
-                Jailers.Set(p.Character, !on);
+            var row = new UiRect(left, y, right - left, rowH);
+            bool flip = Look.TickRow(c, "jail" + i, row, "Jailer", on, tooltip: on ? "Click to take the job away" : "Click to make them a jailer. They keep their other work and see to prisoners first");
+            c.Text(Look.Fit(c, p.Name, right - left - 110 * s, 12), left + 9 * s, y + 6 * s, 12, on ? t.PaperLight : t.Main);
+            if (flip) Jailers.Set(p.Character, !on);
         }
         c.EndScrollWell();
-        ScrollBar(c, well, content, offset);
+        Look.ScrollBar(c, well, content, offset);
     }
 
     static void People(IMeitouCanvas c, WorkUi ui, WorkView view, UiRect r, UiTokens t)
     {
-        float s = c.Scale, headH = 20 * s, rowH = 24 * s, gap = 3 * s;
-        c.Text("People", r.X, r.Y, 12, t.BrassLight, true);
-        var well = new UiRect(r.X, r.Y + headH, r.Width, r.Height - headH);
-        float content = view.People.Count * (rowH + gap) + gap, offset = c.BeginScrollWell("people", well, content);
-        float x = well.X + 8 * s, w = well.Width - 16 * s - 10 * s, y = well.Y + gap - offset, bw = 86 * s;
-        for (int i = 0; i < view.People.Count; i++, y += rowH + gap)
+        float s = c.Scale, headH = 20 * s;
+        Look.Heading(c, "People, and what they do now", r.X, r.Y);
+        Look.List(c, "people", new UiRect(r.X, r.Y + headH, r.Width, r.Height - headH), view.People.Count, 26 * s, (i, row) =>
         {
-            if (y < well.Y || y + rowH > well.Y + well.Height) continue;   // the game's buttons ignore the well's clip, so only whole rows
             var p = view.People[i];
-            c.Text(Cut(p.Name, (w - bw) * 0.45f - 6 * s, s), x, y + 5 * s, 12, t.Main);
-            c.Text(Cut(Jailers.Has(p.Id) ? "Jailer, " + p.Doing : p.Doing, (w - bw) * 0.55f - 6 * s, s), x + (w - bw) * 0.45f, y + 5 * s, 12, t.GreyedBright);
-            if (c.StanceToggle("man" + i, new UiRect(x + w - bw, y, bw, rowH), p.Managed ? "Managed" : "Off", p.Managed,
+            if (Look.TickRow(c, "man" + i, row, "Managed", p.Managed,
                 tooltip: p.Managed ? "Click to give this person their own jobs back" : "Click to let the work manager give this person jobs"))
                 ui.Manage(p.Id.ToString(CultureInfo.InvariantCulture));
-        }
-        c.EndScrollWell();
-        ScrollBar(c, well, content, offset);
+            float ty = row.Y + (row.Height - 13 * s) / 2, room = row.Width - 116 * s, doing = row.X + room * 0.45f;
+            c.Text(Look.Fit(c, p.Name, doing - row.X - 14 * s, 12), row.X + 9 * s, ty, 12, p.Managed ? t.PaperLight : t.Main);
+            c.Text(Look.Fit(c, Jailers.Has(p.Id) ? "Jailer, " + p.Doing : p.Doing, room * 0.55f, 12), doing, ty, 12, t.GreyedBright);
+        });
     }
 
     static void Stepper(IMeitouCanvas c, string id, string label, string value, UiRect r, Action down, Action up, UiTokens t)
@@ -420,17 +372,8 @@ static class MeitouWindow
         c.Text(label, r.X, r.Y + 4 * s, 12, t.Main);
         float right = r.X + r.Width;
         if (c.Button(id + "+", new UiRect(right - b, r.Y, b, b), "+", tooltip: "More")) up();
-        c.Text(value, right - b - valueW + (valueW - Measure(value, s)) / 2, r.Y + 4 * s, 12, t.BrassLight);
+        c.Text(value, right - b - valueW + (valueW - Look.Measure(c, value, 12)) / 2, r.Y + 4 * s, 12, t.BrassLight);
         if (c.Button(id + "-", new UiRect(right - 2 * b - valueW, r.Y, b, b), "-", tooltip: "Less")) down();
-    }
-
-    // A rough text width for right-aligning (the canvas gives no measure); 12 px text is about 6.2 px a character
-    static float Measure(string text, float scale) => text.Length * 6.2f * scale;
-
-    static string Cut(string text, float width, float scale)
-    {
-        int most = Math.Max(4, (int)(width / (6.2f * scale)));
-        return text.Length <= most ? text : text[..(most - 3)].TrimEnd(' ', ',') + "...";
     }
 
     static string RuleButton(StationRule rule) => rule switch

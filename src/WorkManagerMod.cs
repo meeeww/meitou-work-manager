@@ -10,6 +10,7 @@ public sealed class WorkManagerMod : IMod
 {
     public void Initialize(ModContext context)
     {
+        Look.Warm();
         context.RegisterCommand("workmanager.edit", new WorkEditCodec());
         context.AddSystem("workmanager", build => new WorkSystem(Path.Combine(context.Folder, "debug.txt")), SystemAnchor.End);
         var ui = new WorkUi(context);
