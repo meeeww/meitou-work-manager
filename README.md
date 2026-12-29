@@ -49,7 +49,7 @@ Needs the .NET 11 SDK. Run `.\build.ps1`. It builds the mod and copies it to Ken
 
 ![Work Manager in the Mods menu](images/wm_1_work_button.jpg)
 
-**2. Leave Auto plan on.** It's the first switch in the top bar. The mod looks at your people, their skills and your stations, and staffs everything for you.
+**2. Leave Auto plan on.** It's in the top bar, next to **Managing**. The mod looks at your people, their skills and your stations, and staffs everything for you.
 
 ![The Auto plan switch](images/wm_2_auto_plan.jpg)
 
@@ -57,15 +57,15 @@ Needs the .NET 11 SDK. Run `.\build.ps1`. It builds the mod and copies it to Ken
 
 ![The Focus buttons](images/wm_4_focus.jpg)
 
-**4. Turn Managed off** for anyone you want to run by hand, like a guard. For a quick break, switch off their **Jobs** in the command dock instead: they get no work until you switch it on again. The list is in the bottom right of the window.
+**4. Untick Managed** for anyone you want to run by hand, like a guard. For a quick break, switch off their **Jobs** in the command dock instead: they get no work until you switch it on again. The list is in the bottom right of the window.
 
-![The Managed switches](images/wm_3_managed.jpg)
+![The Managed tick boxes](images/wm_3_managed.jpg)
 
-**5. Building something? Click Builders** at the top of the station list. The mod picks one to four good engineers your stations can spare. Click someone's switch to add or remove them, or turn the whole thing off if you'd rather send people yourself.
+**5. Building something? Click Builders** under **Jobs**, above the station list. The mod picks one to four good engineers your stations can spare. Tick someone to add them, untick to remove them, or turn the whole thing off if you'd rather send people yourself.
 
 ![The Builders page](images/wm_6_builders.jpg)
 
-**6. Got prisoners? Click Jailers** at the top of the station list. It needs [Meitou Recruit](https://github.com/sivert-io/meitou-recruit). You see every prisoner and roughly how long they have left, and pick who may join without asking you.
+**6. Got prisoners? Click Jailers** under **Jobs**. It needs [Meitou Recruit](https://github.com/sivert-io/meitou-recruit). You see every prisoner and roughly how long they have left, and pick who may join without asking you.
 
 ![The Jailers page](images/wm_5_jailers.jpg)
 
@@ -99,12 +99,12 @@ The mod plans again every 10 seconds of game time, and right after you change an
 
 | Switch | What it does |
 |---|---|
+| Managing | Turns the whole mod on or off. |
 | Auto plan | The mod orders the stations and sets their rules and worker counts. On by default. |
 | Topped up | Empty farms and machines get filled first. On by default. |
-| Managing | Turns the whole mod on or off. |
+| Medic, hauler | Keeps one medic, and one hauler in a base of six or more. On by default. |
 | Auto-train | Idle people train on your dummies. |
 | Weapon XP | Melee attack dummies also raise weapon skill. |
-| Medic, hauler | Keeps one medic, and one hauler in a base of six or more. On by default. |
 
 **Focus** sets the priority order in one click.
 
@@ -114,7 +114,7 @@ The mod plans again every 10 seconds of game time, and right after you change an
 | Battle ready | Military, training, food, mining, refining, crops, tech, other |
 | Technology | Tech, food, mining, refining, crops, military, other, training |
 
-**Priority** shows the categories from high to low. Click one to pick it up, then click where it should go. Every station in a higher category gets its first worker before a lower category gets any.
+**Order** numbers the categories from 1 to 8, and 1 gets people first. Click one to pick it up, then click where it should go. Every station in a higher category gets its first worker before a lower category gets any.
 
 | Category | Stations |
 |---|---|
@@ -127,7 +127,7 @@ The mod plans again every 10 seconds of game time, and right after you change an
 | Other | Medical benches and everything else |
 | Training | Dummies |
 
-**Stations** are on the left, most important at the top. Click a row to edit it on the right. Moving a station or changing its rule turns the auto plan off, so your own setup stays put.
+**Stations** are on the left, most important at the top. Click a row to edit it on the right. **Move up** and **Move down** change its place in the list. Moving a station or changing its rule turns the auto plan off, so your own setup stays put.
 
 | Rule | Who it takes |
 |---|---|
@@ -138,11 +138,11 @@ The mod plans again every 10 seconds of game time, and right after you change an
 | Lowest skill | Trainees |
 | Off | Nobody |
 
-**People**, bottom right, shows what each person is doing, and who the medic and the hauler are. Turn **Managed** off for one of them and someone else takes over.
+**People**, bottom right, shows what each person is doing, and who the medic and the hauler are. Untick **Managed** for one of them and someone else takes over.
 
-**Builders** is a row at the top of the station list. On **Auto** the mod picks them: one, and one more for every 8 people, up to four. It looks for good engineers your stations can spare. Click someone's switch in the list to add or remove them yourself, or pick **Off** if you'd rather send people to build by hand.
+**Builders** is under **Jobs**, above the station list. On **Auto** the mod picks them: one, and one more for every 8 people, up to four. It looks for good engineers your stations can spare. Tick or untick people in the list to choose them yourself, or pick **Off** if you'd rather send people to build by hand.
 
-**Jailers** is the first row in the station list when you also have [Meitou Recruit](https://github.com/sivert-io/meitou-recruit). Pick whether they break your prisoners or win them over, and who does it. Each prisoner is listed with their Hunger, Loyalty, Despair and a rough guess of the time left, and you can break, win over or recruit them one by one. Jailers keep their other work and see to prisoners first.
+**Jailers** is next to it when you also have [Meitou Recruit](https://github.com/sivert-io/meitou-recruit). Pick whether they break your prisoners or win them over, and who does it. Each prisoner is listed with their Hunger, Loyalty, Despair and a rough guess of the time left, and you can break, win over or recruit them one by one. Jailers keep their other work and see to prisoners first.
 
 <details>
 <summary><b>How it decides, step by step</b></summary>
