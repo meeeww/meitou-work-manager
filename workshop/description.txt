@@ -25,7 +25,7 @@ Puts everyone in your base on the job they're best at, keeps the farms harvested
 [*][b]A medic and a hauler.[/b] Your best medic also treats people and carries them to a bed, and one person in a base of six or more hauls to storage.
 [*][b]Builders.[/b] A few people build and repair, and everyone else keeps working. With nothing to build, they do their normal work. Let the mod pick them or do it yourself.
 [*][b]Training.[/b] Idle people train on your dummies until they hit the dummy's cap. Melee dummies can also raise weapon skill.
-[*][b]Leaves your medic jobs alone.[/b] Give anyone a medic job and it stays in their list.
+[*][b]Keeps the jobs you give.[/b] Give someone a job yourself, like Robotics or a bench, and it stays. Delete one and it stays deleted.
 [*][b]Your call when you want it.[/b] Reorder stations, set who works where, or take a person or a whole squad off the plan.
 [/list]
 
@@ -62,7 +62,7 @@ This one needs [b]Meitou Recruit[/b]. It lists every prisoner and roughly how lo
 
 [h2]Good to know[/h2]
 [list]
-[*]The mod replaces a managed person's job list, except for medic jobs you gave them. They get their own jobs back when you turn Managed off.
+[*]The mod replaces a managed person's job list when it takes over, except for roles like Medic and Robotics. Jobs you add after that stay. They get their own jobs back when you turn Managed off.
 [*]Before you remove the mod, turn Managing off and save, so everyone has their own jobs back.
 [*]A squad out travelling keeps its own jobs.
 [*]Your medic needs a first aid kit on them.

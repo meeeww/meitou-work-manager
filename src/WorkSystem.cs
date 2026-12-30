@@ -61,8 +61,11 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
     bool _oldSave;      // the save is from before own jobs were kept
     readonly HashSet<ulong> _wiped = [];    // from a save where medic jobs the player gave someone weren't kept: the ones in _own are missing from their list
     readonly HashSet<ulong> _given = [];    // whose medic jobs came from the medic role, by lasting id, to tell them from the player's own
-    readonly Dictionary<ulong, List<TaskType>> _wrote = []; // the medic and builder jobs each person got in the last solve, to notice when the player deletes one
-    readonly HashSet<TaskType> _dropped = [];               // the medic jobs the player deleted: nobody gets them until Medic, hauler is switched on again
+    readonly HashSet<ulong> _wipedRoles = [];               // from a save where roles like Robotics were wiped: the ones in _own are missing from their list
+    readonly Dictionary<ulong, List<OwnJob>> _wrote = [];   // each person's list after the last solve, to notice what the player adds and deletes
+    readonly Dictionary<ulong, List<OwnJob>> _added = [];   // the jobs the player added since. They stay, and come first
+    readonly HashSet<(ulong Person, string Site)> _refused = [];   // the station and storage jobs the player deleted: that person doesn't get them again
+    readonly HashSet<TaskType> _dropped = [];               // the medic and hauler jobs the player deleted: nobody gets them until Medic, hauler is switched on again
 
     // Follows: the lasting id of the character a bodyguard job is on, 0 for none
     readonly record struct OwnJob(TaskType Type, string? Site, Hand Saved, ulong Follows);
@@ -88,6 +91,9 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         // Jobs switched off, with a left or a right click: the player wants them for something else, so they get no work until it's on again
         public bool Off => (Cold.Orders & CharacterOrders.Jobs) == 0;
         public bool Near(Station s) => Vector3.DistanceSquared(Position, s.Position) < WorkRange * WorkRange;
+        // The stations whose job the player deleted from their list
+        public required IReadOnlySet<(ulong, string)> Refused { get; init; }
+        public bool Takes(Station s) => Near(s) && !Refused.Contains((Lasting, s.Config.Site));
         public float Skill(int stat) => stat > 0 && Cold.Stats is { } s ? s.Stored((StatsEnumerated)stat) : 0;
     }
 
@@ -136,6 +142,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
             case EditKind.SetManaged:
                 if (edit.A != 0) _unmanaged.Remove(edit.Person);
                 else _unmanaged.Add(edit.Person);
+                _refused.RemoveWhere(x => x.Person == edit.Person);   // off and on again starts fresh
                 break;
             case EditKind.SetCategories:
                 var order = Categories.Unpack(edit.A);
@@ -182,13 +189,22 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         // Someone with Jobs switched off keeps their role, and nobody else gets it. Passing it on would hand it to the whole squad, one by one,
         // while the player is trying to stop it
         var staying = near.Where(p => !p.Down).ToList();
-        foreach (var person in near) Deleted(person);
+        foreach (var person in near) Changed(world, person);
+        if (_hauler != 0 && stores.Count > 0 && stores.All(j => _refused.Contains((_hauler, j.Site!)))) _dropped.Add(TaskType.OperateStorage);
         PickRoles(people, staying, stations, stores);
         PickBuilders(people, staying, stations);
         if (people.Exists(p => _builders.Contains(p.Lasting) && HasBuildWork(world, p))) _buildUntil = world.Tick + BuildLinger;
         bool building = Building(world);
         // While there's something to build the builders do only that, and others take their stations. Nobody else stops working
         var workers = people.Where(p => p.Lasting != _hauler && !(building && _builders.Contains(p.Lasting))).ToList();
+        // Someone the player gave a station works there, and someone the player has guarding gets no station
+        foreach (var person in workers.ToList())
+        {
+            var added = _added.GetValueOrDefault(person.Lasting) ?? [];
+            var at = stations.Find(s => added.Exists(j => j.Type == s.Row && j.Site == s.Config.Site));
+            at?.Assigned.Add(person);
+            if (at is not null || added.Exists(j => j.Follows != 0)) workers.Remove(person);
+        }
         if (_autoPlan) stations = Plan(stations, workers);
 
         if (_oldSave)
@@ -213,8 +229,10 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
                 else _given.Remove(person.Lasting);
                 List<(TaskType Row, string? Site)> role = [.. person.Lasting == _medic ? MedicJobs.Where(m => !_dropped.Contains(m.Row)) : [],
                     .. _builders.Contains(person.Lasting) ? BuildJobs : []];
-                _wrote[person.Lasting] = [.. role.Select(j => j.Row)];
-                Write(person.Cold, [.. person.Lasting == _medic ? [] : medical, .. role, .. person.Lasting == _hauler ? Tending(person, stations).Concat(stores) : []], work, train);
+                role = [.. person.Lasting == _medic ? [] : medical, .. OwnRoles(person), .. role,
+                    .. person.Lasting == _hauler ? Tending(person, stations).Concat(stores.Where(j => !_refused.Contains((person.Lasting, j.Site!)))) : []];
+                Write(person.Cold, Added(world, person), role, work, train);
+                _wrote[person.Lasting] = Listed(world, person);
             }
             foreach (var person in near.Where(p => p.Off && !p.Down)) TakeRoles(person);
             if (people.Find(p => p.Lasting == _medic) is { } medic) PutInBed(world, medic);
@@ -224,35 +242,103 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         Publish(world, stations, everyone, managed, near, building);
     }
 
-    // The player deleted a medic or builder job the work manager gave: it stays gone, instead of coming back or going to the next person.
-    // An empty list says nothing: the game or another mod cleared it
-    void Deleted(Person person)
+    static List<OwnJob> Listed(World world, Person person) => [.. person.Cold.Jobs.Select(j =>
+        new OwnJob(j.Type, j.Site, j.Saved, j.Character.IsNone ? 0 : world.LastingIds.GetOrGive(j.Character).Value))];
+
+    static bool Same(OwnJob a, OwnJob b) => a.Type == b.Type && a.Site == b.Site && a.Follows == b.Follows;
+
+    // What the player did to the list since the last solve. A job they added stays, and one they deleted stays gone, instead of coming back or
+    // going to the next person. An empty list says nothing: the game or another mod cleared it
+    void Changed(World world, Person person)
     {
-        if (person.Cold.Jobs.Count == 0 || !_wrote.TryGetValue(person.Lasting, out var wrote)) return;
-        var gone = wrote.Where(t => !person.Cold.Jobs.Exists(j => j.Type == t)).ToList();
-        if (gone.Count == 0) return;
-        wrote.RemoveAll(gone.Contains);
-        if (gone.Contains(TaskType.JobBuilder) && _builders.Contains(person.Lasting))
-            Apply(new WorkEdit(EditKind.SetBuilder, "", 0, 0, 0, person.Lasting) { Tick = 0 });
-        // Finding the wounded and carrying them to a bed are one job to the player
-        if (gone.Contains(TaskType.FindAndRescueIfTheresBeds) || gone.Contains(TaskType.FindBedAndPutIn))
-            gone.AddRange([TaskType.FindAndRescueIfTheresBeds, TaskType.FindBedAndPutIn]);
-        _dropped.UnionWith(gone.Where(t => t != TaskType.JobBuilder));
-        if (_own.TryGetValue(person.Lasting, out var own)) own?.RemoveAll(j => gone.Contains(j.Type));
+        ulong id = person.Lasting;
+        if (person.Cold.Jobs.Count == 0 || !_wrote.TryGetValue(id, out var wrote)) return;
+        var now = Listed(world, person);
+        var gone = wrote.Where(w => !now.Exists(n => Same(n, w))).ToList();
+        var come = now.Where(n => !wrote.Exists(w => Same(n, w))).ToList();
+        if (gone.Count == 0 && come.Count == 0) return;
+        _wrote[id] = now;
+        _own.TryGetValue(id, out var own);
+
+        foreach (var job in gone)
+        {
+            if (_added.TryGetValue(id, out var added)) added.RemoveAll(j => Same(j, job));
+            if (job.Type == TaskType.JobBuilder && _builders.Contains(id)) Apply(new WorkEdit(EditKind.SetBuilder, "", 0, 0, 0, id) { Tick = 0 });
+            if (Medical(job.Type) && _given.Contains(id))
+            {
+                _dropped.Add(job.Type);
+                // Finding the wounded and carrying them to a bed are one job to the player
+                if (job.Type is TaskType.FindAndRescueIfTheresBeds or TaskType.FindBedAndPutIn)
+                    _dropped.UnionWith([TaskType.FindAndRescueIfTheresBeds, TaskType.FindBedAndPutIn]);
+                own?.RemoveAll(j => _dropped.Contains(j.Type));
+            }
+            if (job.Site is { } site && StationWork(job.Type)) _refused.Add((id, site));
+            if (!Medical(job.Type) && !OwnRole(job.Type)) own?.RemoveAll(j => Same(j, job));
+        }
+        foreach (var job in come)
+        {
+            if (Medical(job.Type))
+            {
+                if (_given.Contains(id)) _dropped.Remove(job.Type);
+                continue;   // see OwnMedical
+            }
+            if (OwnRole(job.Type)) continue;   // see OwnRoles
+            if (job.Type == TaskType.JobBuilder)
+            {
+                if (!_builders.Contains(id)) Apply(new WorkEdit(EditKind.SetBuilder, "", 1, 0, 0, id) { Tick = 0 });
+                continue;
+            }
+            if (job.Site is { } site) _refused.Remove((id, site));
+            if (!_added.TryGetValue(id, out var added)) _added[id] = added = [];
+            added.Add(job);
+            if (own is not null && !own.Exists(j => Same(j, job))) own.Add(job);
+        }
     }
+
+    static bool StationWork(TaskType type) =>
+        type is TaskType.OperateMachinery or TaskType.OperateStorage or TaskType.OperateAutomaticMachinery or TaskType.UseTrainingDummy;
+
+    static bool Medical(TaskType type) => MedicJobs.Exists(m => m.Row == type);
+
+    // Roles the work manager doesn't hand out itself. They only run while there's something to do, so whoever has one keeps it and still works
+    static bool OwnRole(TaskType type) => type is TaskType.JobRepairRobot or TaskType.LootAnimalsJob or TaskType.AttackEnemies
+        or TaskType.FindADeadGuy or TaskType.DeadGuysGoInThePot or TaskType.PickupIntruders or TaskType.TakeIntruderOutside
+        or TaskType.PickupIntrudersTown or TaskType.TakeIntruderOutsideTown;
+
+    // The roles the player gave this person, before or after the work manager took over (see OwnMedical)
+    List<(TaskType Row, string? Site)> OwnRoles(Person person)
+    {
+        var now = person.Cold.Jobs.Where(j => OwnRole(j.Type)).ToList();
+        if (_own[person.Lasting] is not { } own) return [.. now.Select(j => (j.Type, j.Site))];
+        if (!_wipedRoles.Remove(person.Lasting)) own.RemoveAll(j => OwnRole(j.Type) && !now.Exists(n => n.Type == j.Type && n.Site == j.Site));
+        own.AddRange(now.Where(n => !own.Exists(j => j.Type == n.Type && j.Site == n.Site)).Select(n => new OwnJob(n.Type, n.Site, n.Saved, 0)));
+        return [.. own.Where(j => OwnRole(j.Type)).Select(j => (j.Type, j.Site))];
+    }
+
+    // The jobs the player added that can still be done: the building is there, or whoever they follow is alive
+    List<PermaJob> Added(World world, Person person)
+    {
+        if (!_added.TryGetValue(person.Lasting, out var added)) return [];
+        added.RemoveAll(j => j.Site is { } site && world.Buildings.Find(site) is null);
+        if (added.Count == 0) _added.Remove(person.Lasting);
+        return [.. added.Select(j => Given(world, j))];
+    }
+
+    static PermaJob Given(World world, OwnJob j) => new(j.Type, j.Site, j.Saved)
+        { Character = j.Follows == 0 ? CharacterId.None : world.LastingIds.Find(new LastingId(j.Follows)) };
 
     // Someone with Jobs switched off keeps their list, but not the jobs of a role they no longer have
     void TakeRoles(Person person)
     {
         if (!_own.TryGetValue(person.Lasting, out var own) || own is null) return;
         bool medic = person.Lasting != _medic && _given.Contains(person.Lasting),
-            builder = !_builders.Contains(person.Lasting) && (_oldRoles || _wrote.TryGetValue(person.Lasting, out var wrote) && wrote.Contains(TaskType.JobBuilder));
+            builder = !_builders.Contains(person.Lasting) && (_oldRoles || _wrote.TryGetValue(person.Lasting, out var wrote) && wrote.Exists(j => j.Type == TaskType.JobBuilder));
         var left = person.Cold.Jobs.Where(j => own.Exists(o => o.Type == j.Type)
             || !(medic && MedicJobs.Exists(m => m.Row == j.Type) || builder && j.Type == TaskType.JobBuilder)).ToList();
         if (left.Count == person.Cold.Jobs.Count) return;
         SetJobs(person.Cold, left);
         if (medic) _given.Remove(person.Lasting);
-        _wrote.Remove(person.Lasting);
+        if (_wrote.TryGetValue(person.Lasting, out var last)) last.RemoveAll(j => !left.Exists(l => l.Type == j.Type && l.Site == j.Site));
     }
 
     // The game's own Engineer job: it builds or repairs whatever is closest, fetches the materials, and can't run while there's nothing to do,
@@ -289,15 +375,14 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
     void TakeOver(World world, Person person)
     {
         if (_own.ContainsKey(person.Lasting)) return;
-        _own[person.Lasting] = [.. person.Cold.Jobs.Select(j =>
-            new OwnJob(j.Type, j.Site, j.Saved, j.Character.IsNone ? 0 : world.LastingIds.GetOrGive(j.Character).Value))];
+        var own = _own[person.Lasting] = Listed(world, person);
+        if (_added.TryGetValue(person.Lasting, out var added)) added.RemoveAll(j => !own.Exists(o => Same(o, j)));   // deleted while they were away
     }
 
     // The medic jobs the player gave this person, before or after the work manager took over. They always stay, first in the list. What they add
     // or remove goes into _own too, so it's right when they get their own list back
     List<(TaskType Row, string? Site)> OwnMedical(Person person)
     {
-        static bool Medical(TaskType type) => MedicJobs.Exists(m => m.Row == type);
         bool given = _given.Contains(person.Lasting);
         var now = given ? [] : person.Cold.Jobs.Where(j => Medical(j.Type)).ToList();
         if (_own[person.Lasting] is not { } own) return [.. now.Select(j => (j.Type, (string?)null))];
@@ -314,8 +399,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         _given.Remove(person.Lasting);
         _wrote.Remove(person.Lasting);
         if (!_own.Remove(person.Lasting, out var jobs) || jobs is null) return;
-        SetJobs(person.Cold, [.. jobs.Select(j => new PermaJob(j.Type, j.Site, j.Saved)
-            { Character = j.Follows == 0 ? CharacterId.None : world.LastingIds.Find(new LastingId(j.Follows)) })]);
+        SetJobs(person.Cold, [.. jobs.Select(j => Given(world, j))]);
     }
 
     // First aid, splints, then carrying the wounded to a bed. Each runs only while someone needs it, so a medic does their normal work in between
@@ -354,12 +438,12 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
     void PickRoles(List<Person> people, List<Person> staying, List<Station> stations, List<(TaskType Row, string? Site)> stores)
     {
         if (!_roles || !staying.Exists(p => p.Lasting == _medic)) _medic = 0;
-        if (!_roles || staying.Count < HaulerFrom || stores.Count == 0 || !staying.Exists(p => p.Lasting == _hauler)) _hauler = 0;
+        if (!_roles || _dropped.Contains(TaskType.OperateStorage) || staying.Count < HaulerFrom || stores.Count == 0 || !staying.Exists(p => p.Lasting == _hauler)) _hauler = 0;
         if (!_roles) return;
         if (_medic == 0)
             _medic = people.Where(p => p.Lasting != _hauler && (people.Count == 1 || !_builders.Contains(p.Lasting))).OrderByDescending(p => p.Skill((int)StatsEnumerated.Medic) + (HasKit(p) ? 15 : 0)).ThenBy(p => p.Slot)
                 .FirstOrDefault()?.Lasting ?? 0;
-        if (_hauler != 0 || people.Count < HaulerFrom || stores.Count == 0) return;
+        if (_hauler != 0 || _dropped.Contains(TaskType.OperateStorage) || people.Count < HaulerFrom || stores.Count == 0) return;
         var skilled = stations.Where(s => !s.Dummy && s.Data.Stat > 0 && (s.Data.IsCrafting || s.Data.IsResearch || s.Data.Farm is not null)).Select(s => s.Data.Stat).Distinct().ToList();
         _hauler = people.Where(p => p.Lasting != _medic && !_builders.Contains(p.Lasting)).OrderBy(p => skilled.Count == 0 ? 0 : skilled.Max(p.Skill)).ThenBy(p => p.Slot).FirstOrDefault()?.Lasting ?? 0;
     }
@@ -412,7 +496,17 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
             if (table.Cold(slot) is not { IsPlayer: true, DiedTick: < 0, IsImprisoned: false } cold || cold.Faction != faction) continue;
             if (SquadRegistry.IsAnimal(cold) || cold.SlaveState != 0) continue;
             var id = table.IdOf(slot);
-            all.Add(new Person(slot, id, cold, world.LastingIds.GetOrGive(id).Value, table.Next[slot].Position));
+            // A squad that runs itself, like the townspeople of the Fiefdom mod: they get their jobs from whoever runs them
+            if (world.Squads.Find(cold.SquadId) is { Independent: true })
+            {
+                ulong gone = world.LastingIds.GetOrGive(id).Value;
+                _own.Remove(gone);
+                _wrote.Remove(gone);
+                _added.Remove(gone);
+                _given.Remove(gone);
+                continue;
+            }
+            all.Add(new Person(slot, id, cold, world.LastingIds.GetOrGive(id).Value, table.Next[slot].Position) { Refused = _refused });
         }
         return [.. all.Where(p => !_unmanaged.Contains(p.Lasting))];
     }
@@ -436,7 +530,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         {
             s.Config.Rule = s.Auto ? StationRule.Anyone : s.Dummy ? StationRule.Below : s.Data.IsCrafting || s.Data.IsResearch ? StationRule.AtLeast : StationRule.Anyone;
             s.Config.Threshold = s.Dummy ? s.Cap : (int)CraftMinSkill;
-            s.Config.Workers = s.Auto ? 1 : s.Dummy ? s.Max : 0;
+            s.Config.Workers = s.Auto ? 1 : s.Dummy ? s.Max : s.Assigned.Count;
         }
 
         // Specialists first: each one keeps a place at a highest-skill station that uses their best skill, however low it is in the order
@@ -560,7 +654,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
     static bool Fits(Station station, Person p)
     {
         float skill = p.Skill(station.Data.Stat);
-        if (!p.Near(station)) return false;
+        if (!p.Takes(station)) return false;
         if (station.Dummy && skill >= station.Cap) return false;
         return station.Config.Rule switch
         {
@@ -588,7 +682,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         {
             int crew = Math.Min(farm.Max, HarvestCrew) - farm.Assigned.Count;
             var helpers = people
-                .Where(p => count[p.Id] == 0 && p.Near(farm) && !farm.Assigned.Contains(p)
+                .Where(p => count[p.Id] == 0 && p.Takes(farm) && !farm.Assigned.Contains(p)
                     && stations.Find(s => s.Assigned.Contains(p)) is not { Config.Rule: StationRule.AtLeast or StationRule.Best })
                 .OrderByDescending(p => p.Skill(farm.Data.Stat)).ThenBy(p => p.Slot)
                 .Take(Math.Max(0, crew));
@@ -604,7 +698,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         foreach (var station in needy)
         {
             var filler = people
-                .Where(p => count[p.Id] < 2 && p.Near(station))
+                .Where(p => count[p.Id] < 2 && p.Takes(station))
                 .OrderBy(p => count[p.Id])
                 .ThenBy(p => stations.Find(s => s.Assigned.Contains(p)) is { Config.Rule: StationRule.AtLeast or StationRule.Best } ? 1 : 0)
                 .ThenBy(p => stations.Find(s => s.Assigned.Contains(p)) is { } own ? p.Skill(own.Data.Stat) * (own.Data.Stat == (int)StatsEnumerated.Labouring ? LabourWeight : 1) : 0)
@@ -634,9 +728,9 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         foreach (var station in autos)
         {
             string site = station.Config.Site;
-            var person = hauler is not null && hauler.Near(station) ? hauler
-                : _tending.TryGetValue(site, out ulong was) && workers.Find(p => p.Lasting == was && p.Near(station)) is { } same ? same
-                : workers.Where(p => p.Near(station))
+            var person = hauler is not null && hauler.Takes(station) ? hauler
+                : _tending.TryGetValue(site, out ulong was) && workers.Find(p => p.Lasting == was && p.Takes(station)) is { } same ? same
+                : workers.Where(p => p.Takes(station))
                     .OrderBy(p => count.GetValueOrDefault(p.Lasting))
                     .ThenBy(p => stations.Find(s => s.Assigned.Contains(p)) is { } own ? p.Skill(own.Data.Stat) * (own.Data.Stat == (int)StatsEnumerated.Labouring ? LabourWeight : 1) : 0)
                     .ThenBy(p => p.Slot).FirstOrDefault();
@@ -692,7 +786,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         {
             foreach (var s in stations)
             {
-                if (!s.Dummy || !person.Near(s) || s.Config.Rule == StationRule.Off || person.Skill(s.Data.Stat) >= s.Cap || jobs.Exists(j => j.Item2 == s.Config.Site)) continue;
+                if (!s.Dummy || !person.Takes(s) || s.Config.Rule == StationRule.Off || person.Skill(s.Data.Stat) >= s.Cap || jobs.Exists(j => j.Item2 == s.Config.Site)) continue;
                 // Taken by the people it's the station of. Someone else training there in spare time would never leave, and they'd stand idle
                 if (TrainingFirst && s.Assigned.Count >= s.Max && !s.Assigned.Contains(person)) continue;
                 train.Add((s.Row, s.Config.Site));
@@ -701,14 +795,17 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         return (jobs, train);
     }
 
-    // A managed character's job list is only what the work manager gives them: the medic's, builder's or hauler's jobs, their station, its
-    // backups, then training. Their own jobs (guarding) wait in _own until it lets go of them. Nothing changes when the list already matches,
+    // A managed character's job list: what the player added, the medic's, builder's or hauler's jobs, their station, its backups, then training.
+    // The rest of their own jobs (guarding) wait in _own until it lets go of them. Nothing changes when the list already matches,
     // so the game isn't made to replan
-    static void Write(CharacterCold cold, List<(TaskType Row, string? Site)> role, List<(TaskType Row, string Site)> work, List<(TaskType Row, string Site)> train)
+    static void Write(CharacterCold cold, List<PermaJob> added, List<(TaskType Row, string? Site)> role, List<(TaskType Row, string Site)> work, List<(TaskType Row, string Site)> train)
     {
-        var wanted = role.Select(j => j.Site is { } site ? new PermaJob(j.Row, site) : PermaJob.Untargeted(j.Row))
+        var wanted = added.Concat(role.Select(j => j.Site is { } site ? new PermaJob(j.Row, site) : PermaJob.Untargeted(j.Row)))
             .Concat(work.Select(w => new PermaJob(w.Row, w.Site)))
             .Concat(train.Select(t => new PermaJob(t.Row, t.Site)))
+            .DistinctBy(j => (j.Type, j.Site, j.Character))
+            // The same job as before keeps what the player set on it, like where to haul to
+            .Select(j => cold.Jobs.Find(o => (o.Type, o.Site, o.Character) == (j.Type, j.Site, j.Character)) ?? j)
             .ToList();
         SetJobs(cold, wanted);
     }
@@ -862,10 +959,49 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
     static string Spaced(string name) =>
         string.Concat(name.Select((ch, i) => i > 0 && char.IsUpper(ch) ? " " + char.ToLowerInvariant(ch) : ch.ToString()));
 
+    static void Job(BinaryWriter w, OwnJob j)
+    {
+        w.Write((int)j.Type);
+        w.Write(j.Site ?? "");
+        w.Write(j.Saved.Type);
+        w.Write(j.Saved.C);
+        w.Write(j.Saved.Cs);
+        w.Write(j.Saved.I);
+        w.Write(j.Saved.S);
+        w.Write(j.Follows);
+    }
+
+    static OwnJob Job(BinaryReader r)
+    {
+        var type = (TaskType)r.ReadInt32();
+        string site = r.ReadString();
+        return new OwnJob(type, site.Length == 0 ? null : site, new Hand(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32()), r.ReadUInt64());
+    }
+
+    static void Lists(BinaryWriter w, Dictionary<ulong, List<OwnJob>> lists)
+    {
+        w.Write(lists.Count);
+        foreach (var (id, jobs) in lists.OrderBy(pair => pair.Key))
+        {
+            w.Write(id);
+            w.Write(jobs.Count);
+            foreach (var j in jobs) Job(w, j);
+        }
+    }
+
+    static void Lists(BinaryReader r, Dictionary<ulong, List<OwnJob>> lists)
+    {
+        for (int i = r.ReadInt32(); i > 0; i--)
+        {
+            var list = lists[r.ReadUInt64()] = [];
+            for (int j = r.ReadInt32(); j > 0; j--) list.Add(Job(r));
+        }
+    }
+
     public void Write(Stream stream)
     {
         using var w = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
-        w.Write(9);
+        w.Write(10);
         w.Write(_enabled);
         w.Write(_autoTrain);
         w.Write(_weaponXp);
@@ -890,17 +1026,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         {
             w.Write(id);
             w.Write(jobs?.Count ?? -1);
-            foreach (var j in jobs ?? [])
-            {
-                w.Write((int)j.Type);
-                w.Write(j.Site ?? "");
-                w.Write(j.Saved.Type);
-                w.Write(j.Saved.C);
-                w.Write(j.Saved.Cs);
-                w.Write(j.Saved.I);
-                w.Write(j.Saved.S);
-                w.Write(j.Follows);
-            }
+            foreach (var j in jobs ?? []) Job(w, j);
         }
         w.Write(_given.Count);
         foreach (ulong id in _given.Order()) w.Write(id);
@@ -918,13 +1044,21 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         }
         w.Write(_dropped.Count);
         foreach (var type in _dropped.Order()) w.Write((int)type);
+        Lists(w, _wrote);
+        Lists(w, _added);
+        w.Write(_refused.Count);
+        foreach (var (id, site) in _refused.OrderBy(x => x.Person).ThenBy(x => x.Site, StringComparer.Ordinal))
+        {
+            w.Write(id);
+            w.Write(site);
+        }
     }
 
     public void Read(Stream stream)
     {
         using var r = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
         int version = r.ReadInt32();
-        if (version is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9)) return;
+        if (version is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10)) return;
         _enabled = r.ReadBoolean();
         _autoTrain = r.ReadBoolean();
         _weaponXp = r.ReadBoolean();
@@ -965,13 +1099,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
                 continue;
             }
             var list = _own[id] = [];
-            for (int j = 0; j < jobs; j++)
-            {
-                var type = (TaskType)r.ReadInt32();
-                string site = r.ReadString();
-                list.Add(new OwnJob(type, site.Length == 0 ? null : site,
-                    new Hand(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32()), r.ReadUInt64()));
-            }
+            for (int j = 0; j < jobs; j++) list.Add(Job(r));
         }
         int given = version < 7 ? 0 : r.ReadInt32();
         for (int i = 0; i < given; i++) _given.Add(r.ReadUInt64());
@@ -990,6 +1118,16 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         _wrote.Clear();
         _dropped.Clear();
         for (int i = version < 9 ? 0 : r.ReadInt32(); i > 0; i--) _dropped.Add((TaskType)r.ReadInt32());
+        _wipedRoles.Clear();
+        if (version < 10) _wipedRoles.UnionWith(_own.Keys);
+        _added.Clear();
+        _refused.Clear();
+        if (version >= 10)
+        {
+            Lists(r, _wrote);
+            Lists(r, _added);
+            for (int i = r.ReadInt32(); i > 0; i--) _refused.Add((r.ReadUInt64(), r.ReadString()));
+        }
         _wiped.Clear();
         if (version >= 7) return;
         _wiped.UnionWith(_own.Keys);

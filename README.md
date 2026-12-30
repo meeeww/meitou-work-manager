@@ -89,7 +89,7 @@ The mod plans again every 10 seconds of game time, and right after you change an
 
 **Looks after automatic machines.** An Iron Refinery III, a bread oven or a campfire runs by itself, but someone has to bring what it uses and take away what it makes. Your hauler does that. Without a hauler, someone who can be spared does it.
 
-**Leaves your medic jobs alone.** Give anyone a medic job and it stays, first in their list. It works with Jobs switched off too, so your fighters can patch each other up without being sent to work.
+**Keeps the jobs you give.** Give someone a job yourself, like Robotics or a bench, and it stays, first in their list. Delete a job and that person doesn't get it again. Medic jobs you gave them stay too, and work with Jobs switched off, so your fighters can patch each other up without being sent to work.
 
 **Keeps a medic and a hauler.** Your best medic also treats, splints and rescues people, and goes back to their own work after. They need a first aid kit on them. If they pick someone up too far away for the game to find a bed, the mod sends them to the nearest free bed in your base. With six or more managed people, the one your benches need least does nothing but carry things to storage.
 
@@ -171,10 +171,11 @@ The mod plans again every 10 seconds of game time, and right after you change an
 
 ## Good to know
 
-- The mod **replaces** a managed person's job list, except for medic jobs you gave them. It remembers the jobs they had before, like building or guarding, and gives them back when you turn Managed off for them, or Managing off for everyone.
+- The mod **replaces** a managed person's job list when it takes over, except for roles like Medic and Robotics. Jobs you add after that stay. It remembers the other jobs they had before, like building or guarding, and gives them back when you turn Managed off for them, or Managing off for everyone.
 - Before you remove the mod, turn **Managing** off and save, so everyone has their own jobs back.
 - People far from all your stations are left alone, so a squad out travelling keeps its own jobs. So does everyone until you have a base.
-- Delete the medic, hauling or building job from someone's list and it stays deleted. Turn **Medic, hauler** off and on again to get them back.
+- Delete a job from someone's list and it stays deleted. To undo it, add the job again, or turn **Managed** off and on for them. For the medic and hauler jobs, turn **Medic, hauler** off and on.
+- It leaves squads that run themselves alone, like the townspeople in the Fiefdom mod.
 - Switch someone's **Jobs** off and they keep their role as medic, hauler or builder. Nobody else gets it while they're on a break.
 - Someone who's knocked out gives up their station, and the medic job, until they're back up.
 - Only finished stations you own count. Natural resource nodes don't.
