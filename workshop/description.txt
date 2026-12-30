@@ -47,6 +47,8 @@ Food first is the default. Battle ready puts weapons, armour and training first.
 [h3]4. Keep some people for yourself[/h3]
 Untick [b]Managed[/b] for anyone you want to run by hand, like a guard. Or switch off their [b]Jobs[/b] in the command dock, and they get no work until it's on again.
 [img]https://raw.githubusercontent.com/sivert-io/meitou-work-manager/main/images/wm_3_managed.jpg[/img]
+Got more than one squad? [b]Manage none[/b] and [b]Manage all[/b] switch a whole squad at once.
+[img]https://raw.githubusercontent.com/sivert-io/meitou-work-manager/main/images/wm_7_squads.jpg[/img]
 
 [h3]5. Building something? Click Builders[/h3]
 The mod picks one to four good engineers your stations can spare. Tick someone to add them, untick to remove them, or turn the whole thing off if you'd rather send people yourself.

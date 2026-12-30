@@ -61,6 +61,10 @@ Needs the .NET 11 SDK. Run `.\build.ps1`. It builds the mod and copies it to Ken
 
 ![The Managed tick boxes](images/wm_3_managed.jpg)
 
+Got more than one squad? **Manage none** and **Manage all** switch a whole squad at once.
+
+![The people list, grouped by squad](images/wm_7_squads.jpg)
+
 **5. Building something? Click Builders** under **Jobs**, above the station list. The mod picks one to four good engineers your stations can spare. Tick someone to add them, untick to remove them, or turn the whole thing off if you'd rather send people yourself.
 
 ![The Builders page](images/wm_6_builders.jpg)

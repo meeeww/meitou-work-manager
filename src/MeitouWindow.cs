@@ -247,11 +247,13 @@ static class MeitouWindow
             st.Rule == StationRule.Off ? 1 : 0);
         if (pick >= 0) ui.SetRule(v => v with { Rule = pick == 0 ? StationRule.Anyone : StationRule.Off });
         y += 36 * s;
-        c.Text("Someone brings what it needs and takes away what it makes.", x, y, 12, t.GreyedBright);
+        bool off = st.Rule == StationRule.Off;
+        c.Text(off ? "Nobody brings anything here or takes anything away." : "Someone brings what it needs and takes away what it makes.", x, y, 12, t.GreyedBright);
         y += 17 * s;
-        c.Text("They do their normal work in between.", x, y, 12, t.GreyedBright);
+        c.Text(off ? "It stops when it runs out or fills up." : "They do their normal work in between.", x, y, 12, t.GreyedBright);
+        if (off) return;
         y += 28 * s;
-        Look.Heading(c, "Looking after it now", x, y);
+        Look.Heading(c, "Who does it now", x, y);
         y += 18 * s;
         c.Text(st.Assigned.Count > 0 ? Look.Fit(c, st.Assigned[0].Name, w, 12) : "Nobody", x, y, 12, st.Assigned.Count > 0 ? t.Main : t.GreyedBright);
     }
@@ -397,16 +399,20 @@ static class MeitouWindow
             {
                 var squad = _lines[i].Squad;
                 int on = squad.Count(m => m.Managed);
-                c.Text(Look.Fit(c, squad[0].Squad, doing - row.X - 14 * s, 12), row.X + 2 * s, ty, 12, t.BrassLight, true);
+                // Sits lower in its line, closer to its own people than to the squad above, with a thin line in between
+                float top = row.Y + 6 * s, high = row.Height - 6 * s;
+                if (i > 0) c.Rule(row.X, row.Y, row.Width, soft: true);
+                ty = top + (high - 13 * s) / 2;
+                c.Text(Look.Fit(c, squad[0].Squad, doing - row.X - 14 * s, 12), row.X + 9 * s, ty, 12, t.BrassLight, true);
                 c.Text($"{on} of {squad.Count} managed", doing, ty, 11, t.GreyedBright);
                 bool all = on == squad.Count;
-                if (c.Button("squad" + squad[0].SquadId, new UiRect(row.X + row.Width - 112 * s, row.Y, 112 * s, row.Height), all ? "Manage none" : "Manage all",
+                if (c.Button("squad" + squad[0].SquadId, new UiRect(row.X + row.Width - 112 * s, top, 112 * s, high), all ? "Manage none" : "Manage all",
                     tooltip: all ? "Give everyone in this squad their own jobs back" : "Let the work manager give everyone in this squad jobs"))
                     foreach (var m in squad.Where(m => m.Managed == all)) ui.Manage(m.Id.ToString(CultureInfo.InvariantCulture));
                 return;
             }
             if (Look.TickRow(c, "man" + p.Id, row, "Managed", p.Managed,
-                tooltip: p.Managed ? "Click to give this person their own jobs back" : "Click to let the work manager give this person jobs"))
+                tooltip: (_lines[0].Person is null ? p.Squad + ". " : "") + (p.Managed ? "Click to give this person their own jobs back" : "Click to let the work manager give this person jobs")))
                 ui.Manage(p.Id.ToString(CultureInfo.InvariantCulture));
             c.Text(Look.Fit(c, p.Name, doing - row.X - 14 * s, 12), row.X + 9 * s, ty, 12, p.Managed ? t.PaperLight : t.Main);
             c.Text(Look.Fit(c, Jailers.Has(p.Id) ? "Jailer, " + p.Doing : p.Doing, room * 0.55f, 12), doing, ty, 12, t.GreyedBright);
