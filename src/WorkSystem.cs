@@ -180,10 +180,14 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
     {
         _nextSolve = world.Tick + SolveEveryTicks;
         var managed = People(world, out var everyone);
-        var stations = Stations(world);
+        var all = Stations(world);
+        // Where a townsperson of the Fiefdom mod works, Fiefdom decides
+        var theirs = Town.Posts(world);
+        var stations = theirs.Count == 0 ? all : [.. all.Where(s => !theirs.Contains(s.Config.Site))];
+        if (stations.Count < all.Count) Last(theirs);
         // Whoever is far from every station (a squad out travelling, or no base yet) keeps their own jobs. Someone knocked out keeps their list,
         // but others take their station and their role until they're up
-        var near = managed.Where(p => stations.Exists(p.Near)).ToList();
+        var near = managed.Where(p => all.Exists(p.Near)).ToList();
         var people = near.Where(p => !p.Down && !p.Off).ToList();
         var stores = _roles ? Stores(world, stations) : [];
         // Someone with Jobs switched off keeps their role, and nobody else gets it. Passing it on would hand it to the whole squad, one by one,
@@ -511,6 +515,14 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         return [.. all.Where(p => !_unmanaged.Contains(p.Lasting))];
     }
 
+    // The town's stations go behind the others, so the places in the window's list are right. They keep their settings for when they're yours again
+    void Last(HashSet<string> theirs)
+    {
+        var last = _order.Where(c => theirs.Contains(c.Site)).ToList();
+        _order.RemoveAll(last.Contains);
+        _order.AddRange(last);
+    }
+
     // The recommended setup, redone every solve while the auto plan is on, from the stations there are and how many managed people there are.
     // Order: food (farms, cooking), raw resources (mines), refining, research, crafting, everything else, training dummies last. Crafting and
     // research take the best person with at least CraftMinSkill (quality and speed follow skill; nobody that good leaves it empty); the rest take "Anyone", which keeps the skilled people free for the
@@ -523,8 +535,9 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
             .ThenBy(s => s.Name, StringComparer.Ordinal)
             .ThenBy(s => s.Config.Site, StringComparer.Ordinal)
             .ToList();
-        _order.Clear();
-        _order.AddRange(ordered.Select(s => s.Config));
+        var configs = ordered.Select(s => s.Config).ToHashSet();
+        _order.RemoveAll(configs.Contains);
+        _order.InsertRange(0, ordered.Select(s => s.Config));
 
         foreach (var s in ordered)
         {

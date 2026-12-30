@@ -1,99 +1,53 @@
 [h1]Work Manager[/h1]
 Puts everyone in your base on the job they're best at, keeps the farms harvested and the machines fed, and trains whoever is idle. All from one window.
 
-[b]Needs [url=https://github.com/VlcekM/MeitouClient]Meitou[/url][/b], the open-source Kenshi client, with the Meitou HUD. Tested on Meitou 0.59.2.
+[b]Needs [url=https://github.com/VlcekM/MeitouClient]Meitou[/url][/b], the open-source Kenshi client. Tested on Meitou 0.59.2.
+
+[img]https://raw.githubusercontent.com/sivert-io/meitou-work-manager/main/images/wm_2_auto_plan.jpg[/img]
+
+[b]For more details, pictures and help, visit [url=https://mods.sivert.io/work-manager]mods.sivert.io/work-manager[/url][/b]
+
+[hr][/hr]
+
+[h2]What it does[/h2]
+[list]
+[*][b]Jobs by skill.[/b] Your best weaponsmith goes to the weapon bench, your best researcher to research.
+[*][b]Food first.[/b] Farms and stoves get workers before mines and benches. One click switches to Battle ready or Technology.
+[*][b]Nothing runs dry.[/b] A machine out of input gets someone to fill it.
+[*][b]A medic, a hauler and builders.[/b] The mod picks them, or you do.
+[*][b]Keeps the jobs you give.[/b] And you can take a person or a whole squad off the plan.
+[/list]
+
+[h2]How to start[/h2]
+Click [b]Mods[/b] above the command dock in the bottom right and pick [b]Work Manager[/b], or press [b]U[/b]. Leave [b]Auto plan[/b] on, and it does the rest.
+
+Before you remove it, turn [b]Managing[/b] off and save. Then everyone gets their own jobs back.
+
+[hr][/hr]
+
+[h2]Works with[/h2]
+[list]
+[*][b]My other mods:[/b] all twelve work together. Each one works on its own too.
+[*][b]Fiefdom:[/b] your townspeople keep their jobs, and nobody else is sent to the machines they work at.
+[*][b]Meitou Recruit:[/b] you get a list of all your prisoners in the same window.
+[/list]
+Tested with Fiefdom 1.1.1. Does something clash with another mod? Tell me in a comment, and I'll look at it.
 
 [hr][/hr]
 
 [h2]Install[/h2]
 [olist]
 [*]Get [url=https://github.com/VlcekM/MeitouClient]Meitou[/url] if you don't have it. This mod does nothing in normal Kenshi.
-[*]Subscribe here.
-[*]Turn on [b]WorkManager[/b] in the Meitou launcher's mod list.
-[*]Click [b]Main menu[/b] in the launcher and load your save from there. Don't use Continue the first time: it loads the mods your save was made with, so this one won't be on.
+[*]Subscribe here, and turn on [b]WorkManager[/b] in the Meitou launcher's mod list.
+[*]Click [b]Main menu[/b] in the launcher and load your save from there. Don't use Continue the first time, or the mod won't be on.
 [/olist]
-[img]https://raw.githubusercontent.com/sivert-io/meitou-work-manager/main/images/launcher.jpg[/img]
+
+Still not working? Look at [url=https://mods.sivert.io/work-manager]the mod's page[/url], or leave a comment with your Meitou version and what you see.
 
 [hr][/hr]
 
-[h2]Features[/h2]
-[list]
-[*][b]Jobs by skill.[/b] Your best weaponsmith goes to the weapon bench, your best researcher to research.
-[*][b]Food first.[/b] Farms, stoves and the silo get workers before mines and benches. One click switches to Battle ready or Technology instead.
-[*][b]Harvest crews.[/b] A ripe farm pulls in up to 3 people, best farmers first.
-[*][b]Nothing runs dry.[/b] A farm out of water or a machine out of input gets someone to fill it. Automatic refineries and ovens are looked after too.
-[*][b]A medic and a hauler.[/b] Your best medic also treats people and carries them to a bed, and one person in a base of six or more hauls to storage.
-[*][b]Builders.[/b] A few people build and repair, and everyone else keeps working. With nothing to build, they do their normal work. Let the mod pick them or do it yourself.
-[*][b]Training.[/b] Idle people train on your dummies until they hit the dummy's cap. Melee dummies can also raise weapon skill.
-[*][b]Keeps the jobs you give.[/b] Give someone a job yourself, like Robotics or a bench, and it stays. Delete one and it stays deleted.
-[*][b]Your call when you want it.[/b] Reorder stations, set who works where, or take a person or a whole squad off the plan.
-[/list]
-
-[hr][/hr]
-
-[h2]How to use it[/h2]
-[h3]1. Open the window[/h3]
-Click [b]Mods[/b], just above the command dock in the bottom right, then [b]Work Manager[/b]. If it's the only mod you have there, the button just says [b]Work[/b]. You can also press [b]U[/b].
-[img]https://raw.githubusercontent.com/sivert-io/meitou-work-manager/main/images/wm_1_work_button.jpg[/img]
-
-[h3]2. Leave Auto plan on[/h3]
-It's in the top bar, next to [b]Managing[/b]. The mod looks at your people, their skills and your stations, and staffs everything.
-[img]https://raw.githubusercontent.com/sivert-io/meitou-work-manager/main/images/wm_2_auto_plan.jpg[/img]
-
-[h3]3. Pick a focus[/h3]
-Food first is the default. Battle ready puts weapons, armour and training first. Technology puts research first.
-[img]https://raw.githubusercontent.com/sivert-io/meitou-work-manager/main/images/wm_4_focus.jpg[/img]
-
-[h3]4. Keep some people for yourself[/h3]
-Untick [b]Managed[/b] for anyone you want to run by hand, like a guard. Or switch off their [b]Jobs[/b] in the command dock, and they get no work until it's on again.
-[img]https://raw.githubusercontent.com/sivert-io/meitou-work-manager/main/images/wm_3_managed.jpg[/img]
-Got more than one squad? [b]Manage none[/b] and [b]Manage all[/b] switch a whole squad at once.
-[img]https://raw.githubusercontent.com/sivert-io/meitou-work-manager/main/images/wm_7_squads.jpg[/img]
-
-[h3]5. Building something? Click Builders[/h3]
-The mod picks one to four good engineers your stations can spare. Tick someone to add them, untick to remove them, or turn the whole thing off if you'd rather send people yourself.
-[img]https://raw.githubusercontent.com/sivert-io/meitou-work-manager/main/images/wm_6_builders.jpg[/img]
-
-[h3]6. Got prisoners? Click Jailers[/h3]
-This one needs [b]Meitou Recruit[/b]. It lists every prisoner and roughly how long they have left. Break them or win them over, and pick who may join without asking you.
-[img]https://raw.githubusercontent.com/sivert-io/meitou-work-manager/main/images/wm_5_jailers.jpg[/img]
-
-[hr][/hr]
-
-[h2]Good to know[/h2]
-[list]
-[*]The mod replaces a managed person's job list when it takes over, except for roles like Medic and Robotics. Jobs you add after that stay. They get their own jobs back when you turn Managed off.
-[*]Before you remove the mod, turn Managing off and save, so everyone has their own jobs back.
-[*]A squad out travelling keeps its own jobs.
-[*]Your medic needs a first aid kit on them.
-[*]It plans again every 10 seconds, and right away when you change something.
-[*]Settings are saved with your game.
-[/list]
-
-[hr][/hr]
-
-[h2]Something not working?[/h2]
-[list]
-[*]Check that the mod is on in the launcher, and that you started with [b]Main menu[/b], not Continue.
-[*]No Work button? It needs the Meitou HUD. The [b]U[/b] key opens the window too.
-[*]Someone won't do what you tell them? The mod may be giving them jobs. Turn [b]Managed[/b] off for them.
-[*]Still stuck? Leave a comment with your Meitou version and what you see. A screenshot helps a lot. You can also [url=https://github.com/sivert-io/meitou-work-manager/issues]report it on GitHub[/url].
-[/list]
-
-[hr][/hr]
-
-[h2]Thanks[/h2]
-[url=https://github.com/MarcellBerentei]Marcell Berentei[/url] for the bed fix and the automatic refineries.
-
-[hr][/hr]
-
-[h2]My other mods[/h2]
-Each mod works on its own. [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3861093187]See them all in one collection.[/url]
+Thanks to [url=https://github.com/MarcellBerentei]Marcell Berentei[/url] for the bed fix and the automatic refineries.
 
 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3861093187][img]https://raw.githubusercontent.com/sivert-io/meitou-work-manager/main/images/collection.jpg[/img][/url]
-
-[hr][/hr]
-
-Guide with pictures and clips: [url=https://mods.sivert.io/work-manager]mods.sivert.io/work-manager[/url]
-Source: [url=https://github.com/sivert-io/meitou-work-manager]github.com/sivert-io/meitou-work-manager[/url]
+[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3861093187]All my mods in one collection[/url] - [url=https://github.com/sivert-io/meitou-work-manager]Source code[/url]
 Unofficial. The Meitou team didn't make it and doesn't endorse it.

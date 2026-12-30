@@ -175,7 +175,7 @@ The mod plans again every 10 seconds of game time, and right after you change an
 - Before you remove the mod, turn **Managing** off and save, so everyone has their own jobs back.
 - People far from all your stations are left alone, so a squad out travelling keeps its own jobs. So does everyone until you have a base.
 - Delete a job from someone's list and it stays deleted. To undo it, add the job again, or turn **Managed** off and on for them. For the medic and hauler jobs, turn **Medic, hauler** off and on.
-- It leaves squads that run themselves alone, like the townspeople in the Fiefdom mod.
+- Works with the Fiefdom mod. Your townspeople keep their jobs, and nobody else is sent to the machines they work at.
 - Switch someone's **Jobs** off and they keep their role as medic, hauler or builder. Nobody else gets it while they're on a break.
 - Someone who's knocked out gives up their station, and the medic job, until they're back up.
 - Only finished stations you own count. Natural resource nodes don't.
