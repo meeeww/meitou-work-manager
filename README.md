@@ -83,9 +83,11 @@ The mod plans again every 10 seconds of game time, and right after you change an
 
 **Keeps machines and farms topped up.** A farm out of water, or a machine with an empty input that nobody works, gets someone to fill it. They go back to their own work after.
 
+**Looks after automatic machines.** An Iron Refinery III, a bread oven or a campfire runs by itself, but someone has to bring what it uses and take away what it makes. Your hauler does that. Without a hauler, someone who can be spared does it.
+
 **Leaves your medic jobs alone.** Give anyone a medic job and it stays, first in their list. It works with Jobs switched off too, so your fighters can patch each other up without being sent to work.
 
-**Keeps a medic and a hauler.** Your best medic also treats, splints and rescues people, and goes back to their own work after. They need a first aid kit on them. With six or more managed people, the one your benches need least does nothing but carry things to storage.
+**Keeps a medic and a hauler.** Your best medic also treats, splints and rescues people, and goes back to their own work after. They need a first aid kit on them. If they pick someone up too far away for the game to find a bed, the mod sends them to the nearest free bed in your base. With six or more managed people, the one your benches need least does nothing but carry things to storage.
 
 **Has its own builders.** Place a building and one to four of your people go and build it, while everyone else keeps working. They repair damaged buildings and doors too. When there's nothing to build, or no materials for it, they go back to their normal work.
 
@@ -138,7 +140,7 @@ The mod plans again every 10 seconds of game time, and right after you change an
 | Lowest skill | Trainees |
 | Off | Nobody |
 
-**People**, bottom right, shows what each person is doing, and who the medic and the hauler are. Untick **Managed** for one of them and someone else takes over.
+**People**, bottom right, shows what each person is doing, and who the medic and the hauler are. Untick **Managed** for one of them and someone else takes over. With more than one squad the list is grouped by squad, and **Manage all** or **Manage none** switches a whole squad at once.
 
 **Builders** is under **Jobs**, above the station list. On **Auto** the mod picks them: one, and one more for every 8 people, up to four. It looks for good engineers your stations can spare. Tick or untick people in the list to choose them yourself, or pick **Off** if you'd rather send people to build by hand.
 
@@ -158,7 +160,7 @@ The mod plans again every 10 seconds of game time, and right after you change an
    - 4 backups from the top priority categories, spread so different people cover different farms
    - 3 backups that use what they're best at
    - training dummies they can still learn from
-5. The hauler gets a hauling job for every storage you own, the ones for food first.
+5. The hauler gets the automatic machines, then a hauling job for every storage you own, the ones for food first.
 6. The game's own job system works down the list. When their station has nothing to do, like a crop that's still growing, they move to the next job.
 
 </details>
@@ -168,6 +170,8 @@ The mod plans again every 10 seconds of game time, and right after you change an
 - The mod **replaces** a managed person's job list, except for medic jobs you gave them. It remembers the jobs they had before, like building or guarding, and gives them back when you turn Managed off for them, or Managing off for everyone.
 - Before you remove the mod, turn **Managing** off and save, so everyone has their own jobs back.
 - People far from all your stations are left alone, so a squad out travelling keeps its own jobs. So does everyone until you have a base.
+- Delete the medic, hauling or building job from someone's list and it stays deleted. Turn **Medic, hauler** off and on again to get them back.
+- Switch someone's **Jobs** off and they keep their role as medic, hauler or builder. Nobody else gets it while they're on a break.
 - Someone who's knocked out gives up their station, and the medic job, until they're back up.
 - Only finished stations you own count. Natural resource nodes don't.
 - A harvest goes into the farm's own small store. When it's full, someone has to carry it to storage before the harvest can go on. That walk is how the game works.
@@ -191,6 +195,10 @@ For labels over your farms and machines, hold Alt with [Meitou Alt Overview](htt
 - **Steam Workshop:** run `.\publish.ps1 -User <steam name> -Note "What changed"`. It needs [SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) and asks you to sign in. The first run creates a private item and saves its id in `workshop/id.txt` (commit it). Add `-Public` to make it public. An optional `workshop/preview.png` (under 1 MB) becomes the Workshop picture.
 
 </details>
+
+## Thanks
+
+[Marcell Berentei](https://github.com/MarcellBerentei) found and fixed medics who couldn't find a bed, and got the automatic refineries going.
 
 ## License
 

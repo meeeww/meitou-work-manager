@@ -151,14 +151,14 @@ static class MeitouWindow
             var st = view.Stations[i];
             bool on = st.Site == chosen;
             int want = Math.Min(st.Workers, st.MaxWorkers);
-            string fill = st.Rule == StationRule.Off ? "off" : want == 0 ? "none" : $"{st.Assigned.Count} of {want}";
-            if (Look.Row(c, "pick" + i, row, on, $"{st.Name}: uses {st.Skill}" + (st.Dummy ? $", trains up to {st.Cap}" : ""))) ui.Selected = st.Site;
+            string fill = st.Rule == StationRule.Off ? "off" : st.Auto ? st.Assigned.Count == 0 ? "nobody" : Look.Fit(c, st.Assigned[0].Name, 90 * s, 11) : want == 0 ? "none" : $"{st.Assigned.Count} of {want}";
+            if (Look.Row(c, "pick" + i, row, on, st.Auto ? $"{st.Name}: works by itself, someone brings what it needs" : $"{st.Name}: uses {st.Skill}" + (st.Dummy ? $", trains up to {st.Cap}" : ""))) ui.Selected = st.Site;
             // Number, name, rule and workers each in their own column
             float ty = row.Y + (row.Height - 13 * s) / 2, right = row.X + row.Width - 9 * s, rule = right - 144 * s;
             Look.Right(c, (i + 1).ToString(CultureInfo.InvariantCulture), row.X + 26 * s, ty, 11, t.GreyedBright);
             c.Text(Look.Fit(c, st.Name, rule - row.X - 42 * s, 12), row.X + 35 * s, ty, 12, on ? t.PaperLight : t.Main);
-            if (st.Rule != StationRule.Off) c.Text(Rules.Label(st.Rule, st.Threshold), rule, ty, 11, t.GreyedBright);
-            Look.Right(c, fill, right, ty, 11, st.Rule != StationRule.Off && st.Assigned.Count < want ? t.BrassLight : t.GreyedBright);
+            if (st.Rule != StationRule.Off) c.Text(st.Auto ? "Works by itself" : Rules.Label(st.Rule, st.Threshold), rule, ty, 11, t.GreyedBright);
+            Look.Right(c, fill, right, ty, 11, st.Rule != StationRule.Off && st.Assigned.Count < (st.Auto ? 1 : want) ? t.BrassLight : t.GreyedBright);
         });
     }
 
@@ -189,8 +189,13 @@ static class MeitouWindow
         if (c.Button("up", new UiRect(x + w - 2 * moveW - 5 * s, y, moveW, 26 * s), "Move up", disabled: place <= 0, tooltip: "More important" + auto)) ui.Move(st.Site, -1);
         if (c.Button("down", new UiRect(x + w - moveW, y, moveW, 26 * s), "Move down", disabled: place >= view.Stations.Count - 1, tooltip: "Less important" + auto)) ui.Move(st.Site, +1);
         y += 21 * s;
-        c.Text($"Number {place + 1}. " + (st.Dummy ? $"Trains {st.Skill.ToLowerInvariant()} up to {st.Cap}" : $"Uses {st.Skill.ToLowerInvariant()}"), x, y, 12, t.GreyedBright);
+        c.Text($"Number {place + 1}. " + (st.Auto ? "Works by itself" : st.Dummy ? $"Trains {st.Skill.ToLowerInvariant()} up to {st.Cap}" : $"Uses {st.Skill.ToLowerInvariant()}"), x, y, 12, t.GreyedBright);
         y += 28 * s;
+        if (st.Auto)
+        {
+            AutoDetail(c, ui, st, x, y, w, t);
+            return;
+        }
         Look.Heading(c, "Who works here", x, y);
         y += 18 * s;
 
@@ -230,6 +235,25 @@ static class MeitouWindow
             c.KeyValue(new UiRect(x, y, w, line), name, $"{st.Skill} {skill}");
             y += line;
         }
+    }
+
+    // A machine that works by itself only needs someone to bring what it uses and take away what it makes
+    static void AutoDetail(IMeitouCanvas c, WorkUi ui, StationView st, float x, float y, float w, UiTokens t)
+    {
+        float s = c.Scale;
+        Look.Heading(c, "Look after it", x, y);
+        y += 18 * s;
+        int pick = Look.Options(c, "tend", new UiRect(x, y, w, 26 * s), [("On", "Someone brings what it needs and takes away what it makes"), ("Off", "Nobody goes there")],
+            st.Rule == StationRule.Off ? 1 : 0);
+        if (pick >= 0) ui.SetRule(v => v with { Rule = pick == 0 ? StationRule.Anyone : StationRule.Off });
+        y += 36 * s;
+        c.Text("Someone brings what it needs and takes away what it makes.", x, y, 12, t.GreyedBright);
+        y += 17 * s;
+        c.Text("They do their normal work in between.", x, y, 12, t.GreyedBright);
+        y += 28 * s;
+        Look.Heading(c, "Looking after it now", x, y);
+        y += 18 * s;
+        c.Text(st.Assigned.Count > 0 ? Look.Fit(c, st.Assigned[0].Name, w, 12) : "Nobody", x, y, 12, st.Assigned.Count > 0 ? t.Main : t.GreyedBright);
     }
 
     // Who builds: nobody, the work manager's pick, or the player's. Clicking a person starts from who builds now
@@ -354,17 +378,43 @@ static class MeitouWindow
     {
         float s = c.Scale, headH = 20 * s;
         Look.Heading(c, "People, and what they do now", r.X, r.Y);
-        Look.List(c, "people", new UiRect(r.X, r.Y + headH, r.Width, r.Height - headH), view.People.Count, 26 * s, (i, row) =>
+        // A line for each squad with its people under it, when there's more than one
+        if (!ReferenceEquals(view, _linesFor))
         {
-            var p = view.People[i];
-            if (Look.TickRow(c, "man" + i, row, "Managed", p.Managed,
+            _linesFor = view;
+            _lines.Clear();
+            bool several = view.People.Select(p => p.SquadId).Distinct().Skip(1).Any();
+            foreach (var squad in view.People.GroupBy(p => p.SquadId))
+            {
+                if (several) _lines.Add((null, [.. squad]));
+                foreach (var p in squad) _lines.Add((p, []));
+            }
+        }
+        Look.List(c, "people", new UiRect(r.X, r.Y + headH, r.Width, r.Height - headH), _lines.Count, 26 * s, (i, row) =>
+        {
+            float ty = row.Y + (row.Height - 13 * s) / 2, room = row.Width - 116 * s, doing = row.X + room * 0.45f;
+            if (_lines[i].Person is not { } p)
+            {
+                var squad = _lines[i].Squad;
+                int on = squad.Count(m => m.Managed);
+                c.Text(Look.Fit(c, squad[0].Squad, doing - row.X - 14 * s, 12), row.X + 2 * s, ty, 12, t.BrassLight, true);
+                c.Text($"{on} of {squad.Count} managed", doing, ty, 11, t.GreyedBright);
+                bool all = on == squad.Count;
+                if (c.Button("squad" + squad[0].SquadId, new UiRect(row.X + row.Width - 112 * s, row.Y, 112 * s, row.Height), all ? "Manage none" : "Manage all",
+                    tooltip: all ? "Give everyone in this squad their own jobs back" : "Let the work manager give everyone in this squad jobs"))
+                    foreach (var m in squad.Where(m => m.Managed == all)) ui.Manage(m.Id.ToString(CultureInfo.InvariantCulture));
+                return;
+            }
+            if (Look.TickRow(c, "man" + p.Id, row, "Managed", p.Managed,
                 tooltip: p.Managed ? "Click to give this person their own jobs back" : "Click to let the work manager give this person jobs"))
                 ui.Manage(p.Id.ToString(CultureInfo.InvariantCulture));
-            float ty = row.Y + (row.Height - 13 * s) / 2, room = row.Width - 116 * s, doing = row.X + room * 0.45f;
             c.Text(Look.Fit(c, p.Name, doing - row.X - 14 * s, 12), row.X + 9 * s, ty, 12, p.Managed ? t.PaperLight : t.Main);
             c.Text(Look.Fit(c, Jailers.Has(p.Id) ? "Jailer, " + p.Doing : p.Doing, room * 0.55f, 12), doing, ty, 12, t.GreyedBright);
         });
     }
+
+    static WorkView? _linesFor;
+    static readonly List<(PersonView? Person, List<PersonView> Squad)> _lines = [];
 
     static void Stepper(IMeitouCanvas c, string id, string label, string value, UiRect r, Action down, Action up, UiTokens t)
     {

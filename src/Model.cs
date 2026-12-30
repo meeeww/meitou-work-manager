@@ -100,12 +100,17 @@ public sealed class StationConfig
 
 // What the window shows, published by the simulation after every solve (read-only on the interface thread)
 public sealed record StationView(string Site, string Name, string Skill, bool Dummy, int Cap, int MaxWorkers, StationRule Rule, int Threshold,
-    int Workers, IReadOnlyList<(string Name, int Skill)> Assigned);
+    int Workers, IReadOnlyList<(string Name, int Skill)> Assigned)
+{
+    public bool Auto { get; init; }   // works by itself; Assigned is who brings and fetches
+}
 
 public sealed record PersonView(ulong Id, CharacterId Character, string Name, bool Managed, string Doing)
 {
     public bool Builder { get; init; }
     public int Engineering { get; init; }
+    public string Squad { get; init; } = "";
+    public int SquadId { get; init; }
 }
 
 // Who builds and repairs

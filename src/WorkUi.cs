@@ -264,7 +264,7 @@ sealed class WorkUi(ModContext context) : IUiExtension
             row.Children.Add(new UiNode("pick" + i, UiNodeKind.Button)
             {
                 Placement = new UiPlacement(rowW - 2 * (RowH + 3), RowH), Style = chosen ? _rowChosen : _row,
-                Text = $"{i + 1}.  {s.Name}   #9a9488{Rules.Label(s.Rule, s.Threshold)}  ·  {fill}", Action = _select, Argument = s.Site,
+                Text = $"{i + 1}.  {s.Name}   #9a9488{(s.Auto ? "Works by itself" : Rules.Label(s.Rule, s.Threshold))}  ·  {fill}", Action = _select, Argument = s.Site,
                 Tooltip = $"{s.Name}: uses {s.Skill}" + (s.Dummy ? $", trains up to {s.Cap}" : ""),
             });
             scroll.Children.Add(row);
@@ -340,6 +340,8 @@ sealed class WorkUi(ModContext context) : IUiExtension
         for (int i = 0; i < view.People.Count; i++)
         {
             var p = view.People[i];
+            if (view.People[0].SquadId != view.People[^1].SquadId && (i == 0 || view.People[i - 1].SquadId != p.SquadId))
+                scroll.Children.Add(Label("ps" + i, p.Squad, rowW, 22, _heading));
             var row = new UiNode("p" + i) { Placement = new UiPlacement(rowW, 24), Flow = UiFlow.Row, Gap = 4 };
             row.Children.Add(Label("pn" + i, p.Name, rowW * 0.36f, 24, _label));
             row.Children.Add(Label("pd" + i, p.Doing, rowW * 0.44f, 24, _muted));
