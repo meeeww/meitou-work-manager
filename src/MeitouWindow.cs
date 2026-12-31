@@ -12,7 +12,7 @@ namespace WorkManager;
 static class MeitouWindow
 {
     const string Id = "work";
-    const float Width = 960, Height = 680;
+    const float Width = 1000, Height = 720;
 
     internal static string PanelId => Id;
 
@@ -52,59 +52,160 @@ static class MeitouWindow
         Next("train", "Auto-train", view.AutoTrain, "People with nothing to do train on your dummies until they reach each dummy's cap");
         Next("xp", "Weapon XP", view.WeaponXp, "At a melee attack dummy, the weapon you hold also gains skill, up to the dummy's cap");
 
-        float top = Priorities(c, ui, view, r.X + pad, y + barH + 14 * s, r.Width - 2 * pad) + 14 * s, bottom = r.Y + r.Height - pad;
-        float leftW = (r.Width - 2 * pad - gap) * 0.52f, rightX = r.X + pad + leftW + gap, rightW = r.X + r.Width - pad - rightX;
+        var scope = Scoped(view);
+        float top = Priorities(c, ui, view, scope, r.X + pad, y + barH + 14 * s, r.Width - 2 * pad) + 14 * s, bottom = r.Y + r.Height - pad;
+        float leftW = (r.Width - 2 * pad - gap) * 0.5f, rightX = r.X + pad + leftW + gap, rightW = r.X + r.Width - pad - rightX;
         Stations(c, ui, view, new UiRect(r.X + pad, top, leftW, bottom - top), t);
 
         float detailH = (bottom - top) * (ui.Selected == JailersRow && Jailers.Available ? 0.7f : 0.56f);   // the prisoners need the room
-        Detail(c, ui, view, new UiRect(rightX, top, rightW, detailH), t);
+        Detail(c, ui, view, scope, new UiRect(rightX, top, rightW, detailH), t);
         People(c, ui, view, new UiRect(rightX, top + detailH + gap, rightW, bottom - top - detailH - gap), t);
+    }
+
+    // Whose priorities the window shows and changes: everyone's, one squad's or one person's
+    enum For { Everyone, Squad, Person }
+    static For _for;
+    static int _squad;          // the squad and person last chosen, for when their button is clicked again
+    static ulong _person;
+
+    // Order and Never: what they go by now, their own or inherited. From: where it comes from when it isn't theirs
+    sealed record Scope(For For, ulong Id, string Name, OwnPlan Own, IReadOnlyList<Category> Order, int Never, string From, SquadView? Squad, PersonView? Person)
+    {
+        public bool IsSquad => For == For.Squad;
+        public string Who => IsSquad ? $"squad {Name}" : Name;
+    }
+
+    static WorkView? _scopeView;
+    static (For, int, ulong) _scopeKey;
+    static Scope? _scope;
+
+    static Scope Scoped(WorkView view)
+    {
+        if (_scope is not null && ReferenceEquals(view, _scopeView) && _scopeKey == (_for, _squad, _person)) return _scope;
+        var person = view.People.FirstOrDefault(p => p.Id == _person) ?? view.People.FirstOrDefault(p => p.SquadId == _squad) ?? view.People.FirstOrDefault();
+        var squad = view.Squads.FirstOrDefault(q => q.Id == _squad) ?? view.Squads.FirstOrDefault(q => q.Id == person?.SquadId);
+        (_scopeView, _scopeKey) = (view, (_for, _squad, _person));
+        var everyone = new Scope(For.Everyone, 0, "Everyone", OwnPlan.None, view.Categories, 0, "", squad, person);
+        if (_for == For.Squad && squad is not null)
+            return _scope = Made(squad.Own.Order is null ? OwnPlan.None : squad.Own, "everyone", squad.Own) with { For = For.Squad, Id = (ulong)squad.Id, Name = squad.Name };
+        if (_for == For.Person && person is not null)
+        {
+            var theirs = view.Squads.FirstOrDefault(q => q.Id == person.SquadId)?.Own ?? OwnPlan.None;
+            return _scope = Made(person.Own.Order is null ? theirs : person.Own, theirs.Order is null ? "everyone" : "their squad", person.Own)
+                with { For = For.Person, Id = person.Id, Name = person.Name };
+        }
+        return _scope = everyone;
+
+        Scope Made(OwnPlan goesBy, string from, OwnPlan own) => everyone with { Own = own, Order = goesBy.Order ?? view.Categories, Never = goesBy.Never, From = from };
+    }
+
+    // Shows someone's priorities, or everyone's again when they're already shown
+    static void Show(For which, int squad, ulong person, bool shown)
+    {
+        _picked = null;
+        _for = shown ? For.Everyone : which;
+        if (shown) return;
+        _squad = squad;
+        if (which == For.Person) _person = person;
     }
 
     static Category? _picked;   // the category picked up to move, if any
     static Category? _madeWith;
-    static WorkView? _madeFor;
-    static (string, string?)[] _presets = [], _order = [];
+    static Scope? _madeFor;
+    static (string, string?)[] _presets = [], _order = [], _scopes = [];
 
-    // Two rows under the toolbar: focus presets, then the categories in priority order. Returns the y below them
-    static float Priorities(IMeitouCanvas c, WorkUi ui, WorkView view, float x, float y, float width)
+    // Three rows under the toolbar: whose priorities, focus presets, then the categories in priority order. Returns the y below them
+    static float Priorities(IMeitouCanvas c, WorkUi ui, WorkView view, Scope scope, float x, float y, float width)
     {
         float s = c.Scale, h = 26 * s, gap = 6 * s, labelW = 74 * s;
+        bool all = scope.For == For.Everyone;
         // The same texts every frame, so they're only made again when something changed
-        if (!ReferenceEquals(view, _madeFor) || _picked != _madeWith)
+        if (!ReferenceEquals(scope, _madeFor) || _picked != _madeWith)
         {
-            (_madeFor, _madeWith) = (view, _picked);
-            string auto = view.AutoPlan ? "" : ". Turns the auto plan on";
-            _presets = [.. Categories.Presets.Select(p => (p.Name, (string?)(p.Tooltip + auto)))];
-            _order = [.. view.Categories.Select((category, i) => ($"{i + 1}  {Categories.Label(category)}",
+            (_madeFor, _madeWith) = (scope, _picked);
+            string auto = all ? view.AutoPlan ? "" : ". Turns the auto plan on" : $". Only for {scope.Who}";
+            const string Pick = ". Choose another one with Order in the list of people";
+            float room = (width - labelW) / 3 - 16 * s;
+            _scopes = [("Everyone", "What everyone goes by who has no priorities of their own"),
+                .. scope.Squad is { } q ? new[] { (Look.Fit(c, "Squad: " + q.Name, room, 12), (string?)("Priorities for one squad. They win over everyone's" + Pick)) } : [],
+                .. scope.Person is { } one ? new[] { (Look.Fit(c, "Person: " + one.Name, room, 12), (string?)("Priorities for one person. They win over their squad's and everyone's" + Pick)) } : []];
+            _presets = [.. Categories.Presets.Select(f => (f.Name, (string?)(f.Tooltip + auto)))];
+            _order = [.. scope.Order.Select((category, i) => (OwnPlan.Has(scope.Never, category) ? $"Never {Categories.Label(category)}" : $"{i + 1}  {Categories.Label(category)}",
                 (string?)((_picked is null ? $"{Categories.Describe(category)}. Click to pick it up, then click where it should go" : $"Move {Categories.Label(_picked.Value).ToLowerInvariant()} here") + auto)))];
         }
 
+        Look.Heading(c, "For", x, y + 7 * s);
+        int who = Look.Options(c, "for", new UiRect(x + labelW, y, width - labelW, h), _scopes, (int)scope.For);
+        if (who == 0) Show(For.Everyone, 0, 0, shown: true);
+        else if (who > 0) Show((For)who, scope.Squad?.Id ?? 0, scope.Person?.Id ?? 0, shown: false);
+        y += h + 8 * s;
+
         Look.Heading(c, "Focus", x, y + 7 * s);
         int preset = Look.Options(c, "preset", new UiRect(x + labelW, y, width - labelW, h), _presets,
-            Array.FindIndex(Categories.Presets, p => view.Categories.SequenceEqual(p.Order)));
-        if (preset >= 0) ui.SetCategories(Categories.Presets[preset].Order);
+            scope.Never != 0 ? -1 : Array.FindIndex(Categories.Presets, f => scope.Order.SequenceEqual(f.Order)));
+        if (preset >= 0)
+        {
+            Change(Categories.Presets[preset].Order, 0);
+            _picked = null;
+        }
         y += h + 8 * s;
 
         // Click a category to pick it up, then click where it should go (the canvas has no drag and drop for mods)
         Look.Heading(c, "Order", x, y + 7 * s);
-        int n = view.Categories.Count;
-        if (_picked is { } p && !view.Categories.Contains(p)) _picked = null;
+        if (_picked is { } p && !scope.Order.Contains(p)) _picked = null;
         int pressed = Look.Options(c, "cat", new UiRect(x + labelW, y, width - labelW, h), _order,
-            _picked is { } held ? view.Categories.ToList().IndexOf(held) : -1);
+            _picked is { } held ? scope.Order.ToList().IndexOf(held) : -1);
         y += h + 5 * s;
-        if (_picked is null) c.Text("1 gets people first. To change it, click one and then the place it should have.", x + labelW, y, 11, c.Tokens.GreyedBright);
+        float at = x + labelW;
+        bool Side(string id, string label, float w, string? tooltip = null)
+        {
+            bool hit = c.Button(id, new UiRect(at, y - 2 * s, w * s, 19 * s), label, tooltip: tooltip);
+            at += (w + 6) * s;
+            return hit;
+        }
+        if (_picked is { } moved)
+        {
+            at += c.Text($"Now click the place {Categories.Label(moved).ToLowerInvariant()} should have.", at, y, 11, c.Tokens.BrassLight) + 10 * s;
+            if (Side("putback", "Put back", 74)) _picked = null;
+            // Moving one they never do gives it a place again, so there's only a button for the other way. One has to stay
+            if (!all && !OwnPlan.Has(scope.Never, moved) && scope.Order.Count(k => !OwnPlan.Has(scope.Never, k)) > 1
+                && Side("never", "Never", 60, $"{scope.Name} never gets this work"))
+            {
+                Change(scope.Order, scope.Never | 1 << (int)moved);
+                _picked = null;
+            }
+        }
+        else if (all) c.Text("1 gets people first. To change it, click one and then the place it should have.", at, y, 11, c.Tokens.GreyedBright);
         else
         {
-            float after = c.Text($"Now click the place {Categories.Label(_picked.Value).ToLowerInvariant()} should have.", x + labelW, y, 11, c.Tokens.BrassLight);
-            if (c.Button("putback", new UiRect(x + labelW + after + 10 * s, y - 2 * s, 74 * s, 19 * s), "Put back")) _picked = null;
+            string kept = scope.Own.Pin is { } pin && view.Stations.FirstOrDefault(st => st.Site == pin) is { } there ? $" Kept at {there.Name}." : "";
+            string line = scope.Own.Order is null ? $"{scope.Name} goes by the order of {scope.From}. Change it here to give them their own.{kept}"
+                : $"{scope.Name} has their own order: 1 is what they do first.{kept}";
+            at += c.Text(Look.Fit(c, line, width - labelW - 200 * s, 11), at, y, 11, scope.Own.Order is null ? c.Tokens.GreyedBright : c.Tokens.BrassLight) + 10 * s;
+            if (scope.Own.Order is not null && Side("inherit", "Same as " + scope.From, 180, "Takes their own order away")) ui.SetOwn(scope.IsSquad, scope.Id, null, 0);
         }
         if (pressed >= 0)
         {
-            if (_picked is { } moving) ui.MoveCategory(moving, pressed);
-            _picked = _picked is null ? view.Categories[pressed] : null;
+            if (_picked is { } moving)
+            {
+                if (all) ui.MoveCategory(moving, pressed);
+                else
+                {
+                    int never = scope.Never & ~(1 << (int)moving);
+                    var order = scope.Order.Where(k => k != moving).ToList();
+                    order.Insert(Math.Min(pressed, order.Count(k => !OwnPlan.Has(never, k))), moving);
+                    Change(order, never);
+                }
+            }
+            _picked = _picked is null ? scope.Order[pressed] : null;
         }
         return y + 16 * s;
+
+        void Change(IReadOnlyList<Category> order, int never)
+        {
+            if (all) ui.SetCategories(order);
+            else ui.SetOwn(scope.IsSquad, scope.Id, order, never);
+        }
     }
 
     const string JailersRow = "#jailers", BuildersRow = "#builders";   // the selected row when it's the jailers or builders, not a station
@@ -162,7 +263,7 @@ static class MeitouWindow
         });
     }
 
-    static void Detail(IMeitouCanvas c, WorkUi ui, WorkView view, UiRect r, UiTokens t)
+    static void Detail(IMeitouCanvas c, WorkUi ui, WorkView view, Scope scope, UiRect r, UiTokens t)
     {
         float s = c.Scale, pad = 10 * s, line = 22 * s;
         if (ui.Selected == JailersRow && Jailers.Available)
@@ -190,6 +291,16 @@ static class MeitouWindow
         if (c.Button("down", new UiRect(x + w - moveW, y, moveW, 26 * s), "Move down", disabled: place >= view.Stations.Count - 1, tooltip: "Less important" + auto)) ui.Move(st.Site, +1);
         y += 21 * s;
         c.Text($"Number {place + 1}. " + (st.Auto ? "Works by itself" : st.Dummy ? $"Trains {st.Skill.ToLowerInvariant()} up to {st.Cap}" : $"Uses {st.Skill.ToLowerInvariant()}"), x, y, 12, t.GreyedBright);
+        // With a person or squad chosen at the top, this keeps them here
+        if (scope.For != For.Everyone)
+        {
+            bool here = scope.Own.Pin == st.Site;
+            var keep = new UiRect(x + w - 2 * moveW - 5 * s, y + 8 * s, 2 * moveW + 5 * s, 20 * s);
+            if (Look.Option(c, "keep", keep, Look.Fit(c, (here ? "Kept here: " : "Keep here: ") + scope.Name, keep.Width - 12 * s, 12), here,
+                here ? $"Click to let {scope.Who} go to other stations again"
+                    : $"{(scope.IsSquad ? "As many of the squad as there's room for work" : scope.Name + " works")} here first, whatever the skill rule says"))
+                ui.SetPin(scope.IsSquad, scope.Id, here ? null : st.Site);
+        }
         y += 28 * s;
         if (st.Auto)
         {
@@ -394,6 +505,10 @@ static class MeitouWindow
         }
         Look.List(c, "people", new UiRect(r.X, r.Y + headH, r.Width, r.Height - headH), _lines.Count, 26 * s, (i, row) =>
         {
+            // The button on the right shows their priorities above. It says Own when they have some, and is lit while they're shown
+            const float OrderW = 54;
+            var side = new UiRect(row.X + row.Width - OrderW * s, row.Y, OrderW * s, row.Height);
+            row = new UiRect(row.X, row.Y, row.Width - (OrderW + 5) * s, row.Height);
             float ty = row.Y + (row.Height - 13 * s) / 2, room = row.Width - 116 * s, doing = row.X + room * 0.45f;
             if (_lines[i].Person is not { } p)
             {
@@ -405,12 +520,22 @@ static class MeitouWindow
                 ty = top + (high - 13 * s) / 2;
                 c.Text(Look.Fit(c, squad[0].Squad, doing - row.X - 14 * s, 12), row.X + 9 * s, ty, 12, t.BrassLight, true);
                 c.Text($"{on} of {squad.Count} managed", doing, ty, 11, t.GreyedBright);
+                int squadId = squad[0].SquadId;
+                bool shownHere = _for == For.Squad && _squad == squadId;
+                bool own = view.Squads.FirstOrDefault(q => q.Id == squadId) is { Own.Empty: false };
+                if (Look.Option(c, "order-squad" + squadId, new UiRect(side.X, top, side.Width, high), own ? "Own" : "Order", shownHere,
+                    own ? "This squad has its own priorities or station. Click to see them" : "Give this squad its own priorities"))
+                    Show(For.Squad, squadId, 0, shownHere);
                 bool all = on == squad.Count;
                 if (c.Button("squad" + squad[0].SquadId, new UiRect(row.X + row.Width - 112 * s, top, 112 * s, high), all ? "Manage none" : "Manage all",
                     tooltip: all ? "Give everyone in this squad their own jobs back" : "Let the work manager give everyone in this squad jobs"))
                     foreach (var m in squad.Where(m => m.Managed == all)) ui.Manage(m.Id.ToString(CultureInfo.InvariantCulture));
                 return;
             }
+            bool shown = _for == For.Person && _person == p.Id;
+            if (Look.Option(c, "order" + p.Id, side, p.Own.Empty ? "Order" : "Own", shown,
+                p.Own.Empty ? $"Give {p.Name} their own priorities" : $"{p.Name} has their own priorities or station. Click to see them"))
+                Show(For.Person, p.SquadId, p.Id, shown);
             if (Look.TickRow(c, "man" + p.Id, row, "Managed", p.Managed,
                 tooltip: (_lines[0].Person is null ? p.Squad + ". " : "") + (p.Managed ? "Click to give this person their own jobs back" : "Click to let the work manager give this person jobs")))
                 ui.Manage(p.Id.ToString(CultureInfo.InvariantCulture));

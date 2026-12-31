@@ -1,3 +1,4 @@
+using System.Numerics;
 using Meitou.Simulation;
 using Meitou.Simulation.Network;
 
@@ -89,6 +90,26 @@ static class Categories
     }
 }
 
+// What a person or a squad has instead of what everyone gets. No Order: the one of their squad, or else everyone's. Never: the categories they
+// don't work in, a bit for each, always last in Order. Pin: the building id of the station they're kept at
+public sealed record OwnPlan(IReadOnlyList<Category>? Order, int Never, string? Pin)
+{
+    public static readonly OwnPlan None = new(null, 0, null);
+
+    public bool Empty => Order is null && Pin is null;
+    public int Allowed => Order is null ? 0 : Order.Count - BitOperations.PopCount((uint)Never);
+
+    public static bool Has(int never, Category c) => (never >> (int)c & 1) != 0;
+
+    // The order with the categories they never work in put last
+    public OwnPlan With(IReadOnlyList<Category>? order, int never)
+    {
+        if (order is null) return this with { Order = null, Never = 0 };
+        never &= (1 << order.Count) - 1;
+        return this with { Order = [.. order.OrderBy(c => Has(never, c) ? 1 : 0)], Never = never };
+    }
+}
+
 // A station's settings, kept by its building id (stable across saves)
 public sealed class StationConfig
 {
@@ -111,7 +132,10 @@ public sealed record PersonView(ulong Id, CharacterId Character, string Name, bo
     public int Engineering { get; init; }
     public string Squad { get; init; } = "";
     public int SquadId { get; init; }
+    public OwnPlan Own { get; init; } = OwnPlan.None;
 }
+
+public sealed record SquadView(int Id, string Name, OwnPlan Own);
 
 // Who builds and repairs
 public enum BuilderMode
@@ -127,6 +151,7 @@ public sealed record WorkView(bool Enabled, bool AutoTrain, bool WeaponXp, bool 
     public static readonly WorkView Empty = new(true, true, true, true, true, [], []);
 
     public IReadOnlyList<Category> Categories { get; init; } = WorkManager.Categories.Default;
+    public IReadOnlyList<SquadView> Squads { get; init; } = [];
     public bool Roles { get; init; } = true;
     public BuilderMode Builders { get; init; } = BuilderMode.Auto;
     public bool Building { get; init; }   // there's something to build or repair right now
@@ -142,6 +167,8 @@ public enum EditKind : byte
     SetFlags,   // A bit 0 enabled, bit 1 auto-train, bit 2 weapon XP, bit 3 auto plan, bit 4 keep topped up, bit 5 medic and hauler
     SetBuilders, // A: 0 nobody, else the work manager picks them again
     SetBuilder,  // Person: a builder when A != 0. The builders are the player's pick from then on
+    SetOwn,      // The person, or with C = 1 the squad, in Person: their own order A (packed) and what they never do B. A = -1: as everyone again
+    SetPin,      // The person, or with C = 1 the squad, in Person: kept at Site, or nowhere when it's empty
 }
 
 public sealed record WorkEdit(EditKind Kind, string Site, int A, int B, int C, ulong Person) : SimCommand, IPausedCommand;
@@ -161,7 +188,7 @@ sealed class WorkEditCodec : ICommandCodec<WorkEdit>
     public WorkEdit Read(BinaryReader reader, long tick)
     {
         var kind = (EditKind)reader.ReadByte();
-        if (kind > EditKind.SetBuilder) throw new InvalidDataException("Unknown work manager edit.");
+        if (kind > EditKind.SetPin) throw new InvalidDataException("Unknown work manager edit.");
         return new WorkEdit(kind, reader.ReadString(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadUInt64()) { Tick = tick };
     }
 }

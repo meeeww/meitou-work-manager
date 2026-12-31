@@ -119,6 +119,13 @@ sealed class WorkUi(ModContext context) : IUiExtension
         SetCategories(order);
     }
 
+    // The same for one person or squad. Null: they go by everyone's again
+    internal void SetOwn(bool squad, ulong id, IReadOnlyList<Category>? order, int never) =>
+        Send(EditKind.SetOwn, a: order is null ? -1 : Categories.Pack(order), b: never, c: squad ? 1 : 0, person: id);
+
+    // Keeps a person or squad at a station. Null: nowhere
+    internal void SetPin(bool squad, ulong id, string? site) => Send(EditKind.SetPin, site ?? "", c: squad ? 1 : 0, person: id);
+
     internal void RaiseCategory(Category category)
     {
         var order = WorkSystem.Published.Categories.ToList();

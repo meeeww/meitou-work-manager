@@ -112,6 +112,14 @@ The mod plans again every 10 seconds of game time, and right after you change an
 | Auto-train | Idle people train on your dummies. |
 | Weapon XP | Melee attack dummies also raise weapon skill. |
 
+**For** picks whose priorities you see and change: everyone's, one squad's or one person's. Click **Order** next to a squad or person in the people list to pick them.
+
+- A person's own order wins over their squad's, and a squad's over everyone's. Whoever moves to another squad gets that one's.
+- They go to the first category in their order that has a free place they fit. Their backups, training, harvesting and filling follow it too.
+- Click a category and then **Never**, and they don't get that work at all. Move it back to a place to allow it again.
+- **Keep here**, on a station's page, keeps the person or squad at that station while there's room, whatever its skill rule says.
+- The button says **Own** for whoever has something of their own. **Same as everyone** takes their order away.
+
 **Focus** sets the priority order in one click.
 
 | Focus | Order |
@@ -153,7 +161,7 @@ The mod plans again every 10 seconds of game time, and right after you change an
 <details>
 <summary><b>How it decides, step by step</b></summary>
 
-1. Specialists go to their benches first.
+1. Whoever you keep at a station goes there. Then everyone with their own order gets a place, and specialists go to their benches. When two want the same place, the one with the higher skill gets it.
 2. Stations then take people in priority order. Each kind of station gets one worker before a second one does, so eight cactus farms can't take everyone before the mine gets a person.
 3. Crafting and research benches only take someone with skill 15 or more. If nobody free is that good, the bench stays empty.
 4. Each managed person gets a job list, in this order:
@@ -182,6 +190,9 @@ The mod plans again every 10 seconds of game time, and right after you change an
 - A harvest goes into the farm's own small store. When it's full, someone has to carry it to storage before the harvest can go on. That walk is how the game works.
 - **U** opens the window too. You can change the key in the controls, under "Open the work manager".
 - Settings are saved with your game.
+- Saves from older versions work. So does going back to one, but it only knows everyone's order: priorities for one person or one squad are gone once you save there.
+- If you load and save without the mod, your settings are still there when you turn it on again.
+- Tear down a station and nobody is kept there any more.
 - Each plan writes `debug.txt` in the mod's folder: every station's rule and workers, and every person's skills, station, current activity and job list.
 
 For labels over your farms and machines, hold Alt with [Meitou Alt Overview](https://github.com/sivert-io/meitou-alt-overview).
