@@ -5,12 +5,14 @@ using Meitou.Data.Gameplay.Construction;
 using Meitou.Data.Save;
 using Meitou.Modding;
 using Meitou.Simulation;
+using Meitou.Simulation.Ai;
 using Meitou.Simulation.Player;
 using Meitou.Simulation.Combat;
 using Meitou.Simulation.Construction;
 using Meitou.Simulation.Factions;
 using Meitou.Data.World;
 using Meitou.Simulation.Locks;
+using Meitou.Simulation.Movement;
 using Meitou.Simulation.Production;
 
 namespace WorkManager;
@@ -20,13 +22,14 @@ namespace WorkManager;
 // backup stations that still have room, then the training dummies they can still learn from. The game's own job system does the work: the
 // first job on the list that can run wins, so a blocked station passes them on to the next. While the auto plan is on (the default) it also
 // picks the station order, rules and worker counts itself; moving a station or changing its rule turns the auto plan off
-sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldReady, IPausedCommandHandler
+sealed class WorkSystem(string? debugPath, IReadOnlySet<string> edible) : ITickSystem, IModSaveData, IWorldReady, IPausedCommandHandler
 {
     const int SolveEveryTicks = 300;
     const int PriorityBackups = 4, SkillBackups = 3, HarvestCrew = 3;
     const int HaulerFrom = 6;           // managed people before one of them only hauls
     const int PeoplePerBuilder = 8, MostBuilders = 4;   // the auto pick: one builder, and one more for every 8 people
     const int BuildLinger = 900;        // ticks the builders stay off their stations after the last work, so a site short on materials doesn't shuffle everyone
+    const int ModJobLinger = 900;       // ticks someone stays off the stations after working a job from another mod, so one that comes and goes doesn't shuffle everyone
     const float WeaponXpShare = 0.5f;   // of the dummy's own training rate
     const float SpecialistSkill = 30;
     const float CraftMinSkill = 15;     // the auto plan staffs a highest-skill station only if someone is at least this good at it   // a person at least this good at their best station skill goes there first
@@ -66,6 +69,8 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
     readonly Dictionary<ulong, List<OwnJob>> _added = [];   // the jobs the player added since. They stay, and come first
     readonly HashSet<(ulong Person, string Site)> _refused = [];   // the station and storage jobs the player deleted: that person doesn't get them again
     readonly HashSet<TaskType> _dropped = [];               // the medic and hauler jobs the player deleted: nobody gets them until Medic, hauler is switched on again
+
+    readonly Dictionary<ulong, long> _modWork = [];         // until when each person counts as busy with a job from another mod, by lasting id
 
     // Follows: the lasting id of the character a bodyguard job is on, 0 for none
     readonly record struct OwnJob(TaskType Type, string? Site, Hand Saved, ulong Follows);
@@ -199,8 +204,11 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         PickBuilders(people, staying, stations);
         if (people.Exists(p => _builders.Contains(p.Lasting) && HasBuildWork(world, p))) _buildUntil = world.Tick + BuildLinger;
         bool building = Building(world);
-        // While there's something to build the builders do only that, and others take their stations. Nobody else stops working
-        var workers = people.Where(p => p.Lasting != _hauler && !(building && _builders.Contains(p.Lasting))).ToList();
+        foreach (var person in people)
+            if (person.Cold.Running is { Source: TaskSource.Job } run && FromMod(run.Row) && run.Runs((CharacterTask)world.Characters.Next[person.Slot].Task)) _modWork[person.Lasting] = world.Tick + ModJobLinger;
+        // While there's something to build the builders do only that, and others take their stations. Nobody else stops working. Someone busy with
+        // a job from another mod, like minding a shop, gets no station either: it would stand empty
+        var workers = people.Where(p => p.Lasting != _hauler && !(building && _builders.Contains(p.Lasting)) && !OnModJob(world, p)).ToList();
         // Someone the player gave a station works there, and someone the player has guarding gets no station
         foreach (var person in workers.ToList())
         {
@@ -228,6 +236,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
             {
                 var (work, train) = Jobs(person, stations);
                 TakeOver(world, person);
+                KeepModJobs(world, person);
                 var medical = OwnMedical(person);
                 if (person.Lasting == _medic) _given.Add(person.Lasting);
                 else _given.Remove(person.Lasting);
@@ -319,11 +328,30 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         return [.. own.Where(j => OwnRole(j.Type)).Select(j => (j.Type, j.Site))];
     }
 
-    // The jobs the player added that can still be done: the building is there, or whoever they follow is alive
+    // A job type from another mod, like a shop's or a patrol. The game keeps the numbers from here up for mods
+    static bool FromMod(TaskType type) => (int)type >= SimulationExtensions.FirstModCode;
+
+    bool OnModJob(World world, Person person) => _modWork.GetValueOrDefault(person.Lasting) > world.Tick;
+
+    // Jobs from other mods that someone had before the work manager took over stay too, like the ones they get after (see Changed). Every one in
+    // _own is in _added, so one that isn't is new here, or was wiped by a version that didn't keep them
+    void KeepModJobs(World world, Person person)
+    {
+        _own.TryGetValue(person.Lasting, out var own);
+        foreach (var job in Listed(world, person).Concat(own?.ToList() ?? []).Where(j => FromMod(j.Type)))
+        {
+            if (own is not null && !own.Exists(j => Same(j, job))) own.Add(job);
+            if (!_added.TryGetValue(person.Lasting, out var added)) _added[person.Lasting] = added = [];
+            if (!added.Exists(j => Same(j, job))) added.Add(job);
+        }
+    }
+
+    // The jobs the player added that can still be done: the building is there, or whoever they follow is alive. What a job from another mod is
+    // for is up to that mod
     List<PermaJob> Added(World world, Person person)
     {
         if (!_added.TryGetValue(person.Lasting, out var added)) return [];
-        added.RemoveAll(j => j.Site is { } site && world.Buildings.Find(site) is null);
+        added.RemoveAll(j => !FromMod(j.Type) && j.Site is { } site && world.Buildings.Find(site) is null);
         if (added.Count == 0) _added.Remove(person.Lasting);
         return [.. added.Select(j => Given(world, j))];
     }
@@ -601,10 +629,11 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
         : d.Function is MachineData.RefineryFunction or MachineData.ItemFurnaceFunction ? Category.Refining
         : Category.Other;
 
-    // Whether a farm or food station feeds people. Fibre farms (cotton, hemp) and drink stills don't; everything else in the food chain does
-    // (cactus, wheat, the grain silo and stoves), even when its crop is an ingredient rather than a meal
-    static readonly string[] NotFood = ["cotton", "hemp", "grog", "rum", "sake", "still", "brew"];
-    static bool MakesFood(MachineData d) => !NotFood.Any(w => d.Name.Contains(w, StringComparison.OrdinalIgnoreCase));
+    // Whether a farm or food station feeds people, by what it makes (see FoodChain), so it's the same in every language. Fibre farms (cotton,
+    // hemp) and drink stills don't; everything else in the food chain does (cactus, wheat, the grain silo and stoves), even when its crop is an
+    // ingredient rather than a meal. A station that says nothing about what it makes counts as food
+    bool MakesFood(MachineData d) => d.Output is { } made ? edible.Contains(made.Item)
+        : d.Craft is not { Options.Count: > 0 } craft || craft.Options.Any(o => edible.Contains(o.Item));
 
     // Where a station sorts in the auto plan: by its category's place in the priority order, training dummies last
     int Rank(MachineData d) => Math.Max(0, _categories.IndexOf(Kind(d)));
@@ -891,6 +920,7 @@ sealed class WorkSystem(string? debugPath) : ITickSystem, IModSaveData, IWorldRe
                 : !near.Contains(p) ? "Away from base"
                 : p.Down ? "Knocked out"
                 : p.Off ? "Jobs switched off"
+                : OnModJob(world, p) ? "Job from another mod"
                 : stations.Find(s => s.Assigned.Contains(p)) is { } at ? at.Name
                 : _autoTrain && stations.Exists(s => s.Dummy && s.Config.Rule != StationRule.Off && p.Skill(s.Data.Stat) < s.Cap) ? "Training"
                 : "Free";

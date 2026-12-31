@@ -12,7 +12,7 @@ public sealed class WorkManagerMod : IMod
     {
         Look.Warm();
         context.RegisterCommand("workmanager.edit", new WorkEditCodec());
-        context.AddSystem("workmanager", build => new WorkSystem(Path.Combine(context.Folder, "debug.txt")), SystemAnchor.End);
+        context.AddSystem("workmanager", build => new WorkSystem(Path.Combine(context.Folder, "debug.txt"), FoodChain.Items(build.Data.Db)), SystemAnchor.End);
         var ui = new WorkUi(context);
         context.AddUi(ui);
         MeitouWindow.Register(context, ui);

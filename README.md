@@ -171,7 +171,7 @@ The mod plans again every 10 seconds of game time, and right after you change an
 
 ## Good to know
 
-- The mod **replaces** a managed person's job list when it takes over, except for roles like Medic and Robotics. Jobs you add after that stay. It remembers the other jobs they had before, like building or guarding, and gives them back when you turn Managed off for them, or Managing off for everyone.
+- The mod **replaces** a managed person's job list when it takes over, except for roles like Medic and Robotics, and jobs from other mods, like a shop's or a patrol. Someone busy with one of those gets no station. Jobs you add after that stay. It remembers the other jobs they had before, like building or guarding, and gives them back when you turn Managed off for them, or Managing off for everyone.
 - Before you remove the mod, turn **Managing** off and save, so everyone has their own jobs back.
 - People far from all your stations are left alone, so a squad out travelling keeps its own jobs. So does everyone until you have a base.
 - Delete a job from someone's list and it stays deleted. To undo it, add the job again, or turn **Managed** off and on for them. For the medic and hauler jobs, turn **Medic, hauler** off and on.
